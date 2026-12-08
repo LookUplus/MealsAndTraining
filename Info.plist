@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh-Hans</string>
+    <key>CFBundleDisplayName</key>
+    <string>Meals &amp; Training</string>
+    <key>CFBundleExecutable</key>
+    <string>MealTraining</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.mealtraining.calendar</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Meals &amp; Training</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.14</string>
+    <key>CFBundleVersion</key>
+    <string>16</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.healthcare-fitness</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>让同一局域网内持有链接的设备查看你的饮食和训练计划。</string>
+    <key>NSLocationUsageDescription</key>
+    <string>用大致位置获取 19:00–20:00 的天气预报。预报只会发送大致坐标给 Open-Meteo。</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>用大致位置获取 19:00–20:00 的天气预报，在下雨或低于 10°C 时调整训练。</string>
+    <key>NSLocationDefaultAccuracyReduced</key>
+    <true/>
+</dict>
+</plist>

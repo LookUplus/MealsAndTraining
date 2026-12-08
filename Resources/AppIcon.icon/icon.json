@@ -1,0 +1,20 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.34510,0.34902,0.40392,1.00000",
+      "extended-srgb:0.17647,0.19216,0.25882,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "layers": [
+        { "image-name": "Plate and Fork.png", "name": "餐盘与餐叉" },
+        { "image-name": "Checkmark.png", "name": "完成标记" }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.35 },
+      "specular": true,
+      "translucency": { "enabled": false, "value": 0.5 }
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}
