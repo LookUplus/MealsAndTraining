@@ -14,8 +14,8 @@ struct PlanDay: Hashable, Comparable, Identifiable {
 
     static var today: Self { Self(Date()) }
 
-    init(_ date: Date) {
-        let components = Self.calendar.dateComponents([.year, .month, .day], from: date)
+    init(_ date: Date, calendar: Calendar = Self.calendar) {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         year = components.year!
         month = components.month!
         day = components.day!

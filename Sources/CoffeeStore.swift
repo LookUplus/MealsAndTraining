@@ -35,9 +35,16 @@ final class CoffeeStore {
         save(updated)
     }
 
-    func useUsual(on day: PlanDay) {
+    func keepUsualWithMeal(on day: PlanDay) {
+        guard preferences.byDate[day.key] == nil, let usual = preferences.usual else { return }
         var updated = preferences
-        updated.byDate.removeValue(forKey: day.key)
+        updated.byDate[day.key] = usual
+        save(updated)
+    }
+
+    func useUsual(on day: PlanDay, withRecordedMeal: Bool) {
+        var updated = preferences
+        updated.byDate[day.key] = withRecordedMeal ? updated.usual : nil
         save(updated)
     }
 

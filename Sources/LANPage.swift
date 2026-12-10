@@ -35,6 +35,11 @@ enum LANPage {
                 <a class="control" href="?date=\(day.addingDays(-1).key)">前一天</a>
                 <a class="control today" href="./">今天</a>
                 <a class="control" href="?date=\(day.addingDays(1).key)">后一天</a>
+                <form method="get" action="\(escape(path))">
+                  <label for="date">选择日期</label>
+                  <input type="date" id="date" name="date" value="\(day.key)" required>
+                  <button class="control" type="submit">查看</button>
+                </form>
               </nav>
               \(workoutCard(details.plan))
               \(coffeeCard(details))
@@ -49,11 +54,6 @@ enum LANPage {
               <section class="card">
                 <h2>一周训练</h2>
                 <ul class="week">\(weekLinks)</ul>
-                <form method="get" action="\(escape(path))">
-                  <label for="date">选择日期</label>
-                  <input type="date" id="date" name="date" value="\(day.key)" required>
-                  <button class="control" type="submit">查看</button>
-                </form>
               </section>
               \(pantryCard(pantry, today: details.today))
             </main></body>
@@ -133,10 +133,14 @@ enum LANPage {
             </aside>
             """ : ""
         let recorded = details.menu.confirmed.contains(slot) ? #"<p class="muted">已确认吃完</p>"# : ""
+        let nutrition = meal.measuredNutrition.map {
+            #"<p class="meal-nutrition muted">约 \#($0.roundedCalories) 大卡 · 蛋白质约 \#($0.roundedProtein) 克</p>"#
+        } ?? ""
         return """
             <section class="card">
               <p class="section-label muted">\(label)\(time)</p>
               <h2>\(escape(meal.title))</h2>
+              \(nutrition)
               <ul class="items">\(foods)</ul>
               \(shake)
               \(recorded)
@@ -262,7 +266,7 @@ enum LANPage {
         .workout-title { margin:5px 0; }
         .workout-title h2 { font-size:1.4rem; }
         .workout p,.workout-title span { color:#dedce7; }
-        .section-label,.workout-title span,.guide,.shake,.items,.week,form { font-size:.9rem; }
+        .section-label,.workout-title span,.guide,.shake,.items,.week,.meal-nutrition,form { font-size:.9rem; }
         .lesson { display:inline-flex; align-items:center; min-height:44px; color:#ffb496; }
         .attribution { color:inherit; }
         .meals { display:grid; gap:12px; }
@@ -289,9 +293,9 @@ enum LANPage {
           padding:6px 8px; color:var(--text); text-decoration:none; }
         .week small { color:var(--muted); }
         .week a[aria-current] { background:var(--wash); color:var(--accent); }
-        form { margin-top:12px; display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-        input { min-width:0; max-width:100%; padding:6px 8px; }
-        summary { cursor:pointer; min-height:28px; font-weight:650; }
+        .day-nav form { grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+        .day-nav input { flex:1; min-width:9em; max-width:100%; padding:6px 8px; }
+        summary { cursor:pointer; min-height:44px; align-content:center; font-weight:650; }
         :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
         """
 }

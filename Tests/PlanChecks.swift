@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct PlanChecks {
-    @MainActor static func main() {
+    @MainActor static func main() async {
         let monday = day("2026-11-30")
         let nextMonday = monday.addingDays(7)
 
@@ -42,6 +42,7 @@ struct PlanChecks {
 
         checkWeather(on: monday, normal: normal)
         checkForecast(on: monday)
+        await checkForecastStore()
         checkSickDays(on: monday)
 
         for mask in 0..<128 {
@@ -145,19 +146,41 @@ struct PlanChecks {
                                personalMeals: firstPlan)
         let second = DayDetails(plan: week[0], today: monday, pantry: PantryState(), coffee: CoffeePreferences(),
                                 personalMeals: secondPlan)
-        expect(first.menu.meals != second.menu.meals && first.mealEstimate.energy < second.mealEstimate.energy,
+        guard let firstEstimate = first.mealEstimate, let secondEstimate = second.mealEstimate else {
+            fatalError("Measured home menus must provide nutritional estimates")
+        }
+        expect(first.menu.meals != second.menu.meals && firstEstimate.energy < secondEstimate.energy,
                "The normal planner serves different measured amounts for different profiles")
         let shake = DayDetails(plan: week[0], today: monday, pantry: PantryState(), coffee: CoffeePreferences(),
                                ruofanByDate: [monday.key: true], personalMeals: firstPlan)
-        expect(shake.menu.meals.first.usesRuofan && abs(shake.mealEstimate.energy - 1900) <= 25,
+        expect(shake.menu.meals.first.usesRuofan && shake.mealEstimate.map { abs($0.energy - 1900) <= 25 } == true,
                "The ordinary shake switch selects the matching personalized meals")
+        var lastShake = PantryState(items: [PantryItem(name: RuofanShake.name, grams: RuofanShake.grams, weight: .prepared)])
+        let shakeFromStock = DayDetails(plan: week[0], today: monday, pantry: lastShake, coffee: CoffeePreferences(),
+                                        personalMeals: firstPlan)
+        expect(lastShake.confirm(shakeFromStock.menu.meals.first, slot: .first, day: monday) &&
+               lastShake.items[0].grams == 0, "Confirm the last labelled shake serving")
+        let afterShake = DayDetails(plan: week[0], today: monday, pantry: lastShake, coffee: CoffeePreferences(),
+                                    personalMeals: firstPlan)
+        expect(afterShake.menu.meals == shakeFromStock.menu.meals,
+               "Finishing the last shake keeps the second meal matched to the confirmed first meal")
+
+        var full = PantryState()
+        _ = full.confirm(first.menu.meals.first, slot: .first, day: monday)
+        _ = full.confirm(first.menu.meals.second, slot: .second, day: monday)
+        let bigLatte = CoffeePreferences(usual: CoffeeServing(choice: .latte, latteMilkGrams: 600))
+        let atGoal = DayDetails(plan: week[0], today: monday, pantry: full, coffee: bigLatte, personalMeals: firstPlan)
+        expect((atGoal.lateSnack?.intake?.energy ?? 0) > Double(firstPlan.targets.calories) &&
+               atGoal.lateSnack?.choices.isEmpty == true && atGoal.lateSnack?.message.contains("个人能量目标") == true,
+               "Confirmed meals and extra latte milk use the personal calorie budget before suggesting a snack")
 
         var stock = PantryState(items: [PantryItem(name: "西葫芦", grams: 190, weight: .prepared),
                                         PantryItem(name: "鳕鱼", grams: 220, weight: .prepared)])
         let withStock = DayDetails(plan: week[0], today: monday, pantry: stock, coffee: CoffeePreferences(),
                                    personalMeals: firstPlan)
-        expect(withStock.menu.usesStock && abs(withStock.mealEstimate.energy - 1900) <= 55 &&
-               withStock.mealEstimate.protein + 0.001 >= Double(firstPlan.targets.proteinGrams),
+        expect(withStock.menu.usesStock && withStock.mealEstimate.map {
+            abs($0.energy - 1900) <= 55 && $0.protein + 0.001 >= Double(firstPlan.targets.proteinGrams)
+        } == true,
                "Personalized menus keep their nutrition bounds through normal stock planning")
         expect(stock.confirm(withStock.menu.meals.first, slot: .first, day: monday), "Record a personalized meal")
         let edited = DayDetails(plan: week[0], today: monday, pantry: stock, coffee: CoffeePreferences(),
@@ -168,8 +191,14 @@ struct PlanChecks {
         let awayPlan = TrainingPlan(awayDays: [monday], indoorDays: []).week(containing: monday)[0]
         let away = DayDetails(plan: awayPlan, today: monday, pantry: PantryState(), coffee: CoffeePreferences(),
                               personalMeals: firstPlan)
-        expect(away.mealTargets == nil && away.menu.meals == awayPlan.meals,
+        expect(away.mealTargets == nil && away.mealEstimate == nil && away.menu.meals == awayPlan.meals,
                "Unweighed travel meals continue using portion guidance")
+        var mixed = PantryState()
+        expect(mixed.confirm(away.menu.meals.first, slot: .first, day: monday), "Record a travel meal")
+        let backHome = DayDetails(plan: week[0], today: monday, pantry: mixed, coffee: CoffeePreferences(),
+                                  personalMeals: firstPlan)
+        expect(backHome.mealEstimate == nil && backHome.menu.meals.second.measuredNutrition != nil,
+               "An unweighed record prevents a misleading daily total after switching back home")
 
         let page = LANPage.render(first, week: week, pantry: [], path: "/example/")
         let personalizedPortion = first.menu.meals.first.foods[0]
@@ -249,6 +278,19 @@ struct PlanChecks {
         expect(restockedMenu.meals.second.foods.contains(FoodPortion(beef.name, grams: count)) &&
                withoutStock.confirm(restockedMenu.meals.second, slot: .second, day: monday),
                "If the stock entry is removed, preserve the food and drop the unavailable stock link")
+
+        var reducedStock = saved
+        let left = count / 2
+        expect(reducedStock.saveItem(name: beef.name, grams: left, weight: .prepared, editing: beef.id, on: monday),
+               "Edit remaining weight after choosing a replacement")
+        let partialMeal = details(reducedStock).menu.meals.second
+        expect(partialMeal.foods.contains(FoodPortion(beef.name, grams: left, pantryID: beef.id)) &&
+               partialMeal.foods.contains(FoodPortion(beef.name, grams: count - left)) &&
+               reducedStock.confirm(partialMeal, slot: .second, day: monday) &&
+               reducedStock.items.first(where: { $0.id == beef.id })?.grams == 0 &&
+               reducedStock.undo(slot: .second, day: monday) &&
+               reducedStock.items.first(where: { $0.id == beef.id })?.grams == left,
+               "A customized meal spends the remaining stock and tops up the rest without losing the recorded portion")
 
         expect(saved.confirm(customized.menu.meals.second, slot: .second, day: monday) &&
                saved.items.first(where: { $0.id == beef.id })?.grams == 250 - count &&
@@ -373,6 +415,66 @@ struct PlanChecks {
         let page = LANPage.render(details, week: week, pantry: [], path: "/test/")
         expect(page.contains("Meals &amp; Training") && page.contains("19:00–20:00 预报") && page.contains("Open-Meteo"),
                "The LAN page displays the English name and attributed evening forecast")
+
+        let zone = TimeZone(identifier: "America/Los_Angeles")!
+        let city = ForecastPlace(name: "Example", administrativeArea: nil, country: nil, latitude: 0, longitude: 0)
+        let cache = SavedCityForecast(cityID: city.id, timeZoneID: zone.identifier, updatedAt: now,
+                                      evenings: [tuesday.key: cold])
+        let restored = try! JSONDecoder().decode(SavedCityForecast.self, from: JSONEncoder().encode(cache))
+        expect(restored.applies(to: city, timeZone: zone, at: now.addingTimeInterval(21599)) &&
+               restored.evenings[tuesday.key] == cold &&
+               !restored.applies(to: city, timeZone: zone, at: now.addingTimeInterval(21600)) &&
+               !restored.applies(to: city, timeZone: zone, at: now.addingTimeInterval(-1)) &&
+               !restored.applies(to: nil, timeZone: zone, at: now) &&
+               !restored.applies(to: city, timeZone: .gmt, at: now),
+               "Only fresh, matching city forecasts survive a restart or clock change")
+
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = zone
+        let start = WorkoutSchedule.interval(on: tuesday, calendar: local)!.start
+        let alert = start.addingTimeInterval(-WorkoutSchedule.reminderLead)
+        let before = WorkoutReminder.evaluationWindow(at: alert.addingTimeInterval(-1), calendar: local)
+        let during = WorkoutReminder.evaluationWindow(at: alert, calendar: local)
+        let after = WorkoutReminder.evaluationWindow(at: start, calendar: local)
+        expect(before?.end == alert && during == DateInterval(start: alert, end: start) && after?.start == start &&
+               after?.end == local.dateInterval(of: .day, for: start)?.end,
+               "Notification updates resume at 18:45, 19:00 and local midnight")
+        let overseas = WorkoutReminder.schedule(for: automatic, now: alert.addingTimeInterval(-1), calendar: local)
+        expect(overseas.first?.day == tuesday && overseas.first?.at == alert &&
+               overseas.last?.day == tuesday.addingDays(6) && Set(overseas.map(\.id)).count == overseas.count &&
+               WorkoutReminder.lateChange(for: automatic, now: alert, calendar: local)?.day == tuesday,
+               "The seven-day reminders cross a week and respect the supplied time zone")
+    }
+
+    @MainActor private static func checkForecastStore() async {
+        let suite = "org.mealsandtraining.weather.checks.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let city = ForecastPlace(name: "Example", administrativeArea: nil, country: nil, latitude: 0, longitude: 0)
+        let other = ForecastPlace(name: "Alternative", administrativeArea: nil, country: nil, latitude: 1, longitude: 1)
+        let forecast = EveningForecast(minimumTemperature: 7, predictsRain: false)
+        let stamp = PlanDay.today.key
+        func finish(_ store: ForecastStore) async {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while store.isUpdating && ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+            expect(!store.isUpdating, "Forecast update completes")
+        }
+
+        let online = ForecastStore(defaults: defaults) { _, _, _ in [stamp: forecast] }
+        online.selectCity(city)
+        await finish(online)
+        expect(online.forecasts[stamp] == forecast, "A city update supplies the evening forecast")
+
+        let offline = ForecastStore(defaults: defaults) { _, _, _ in throw URLError(.notConnectedToInternet) }
+        expect(offline.city == city && offline.forecasts[stamp] == forecast,
+               "Restart restores a selected city's fresh forecast before the first network request")
+        offline.selectCity(city)
+        await finish(offline)
+        expect(offline.forecasts[stamp] == forecast && offline.problem != nil, "Refresh failure preserves the same city's forecast")
+        offline.selectCity(other)
+        await finish(offline)
+        expect(offline.city == other && offline.forecasts.isEmpty && offline.updatedAt == nil,
+               "Changing the city clears old offline weather immediately")
     }
 
     @MainActor private static func checkSickDays(on monday: PlanDay) {
@@ -472,9 +574,11 @@ struct PlanChecks {
         let week = TrainingPlan(awayDays: [monday.addingDays(4)], indoorDays: []).week(containing: monday)
         let pantry = [PantryItem(name: "<script>bad & unsafe</script>", grams: 100, weight: .prepared)]
         let preferences = CoffeePreferences(usual: CoffeeServing(choice: .latte))
+        var pageRenderCount = 0
         func request(_ line: String, from origin: String? = nil) -> LANHTTP.Response {
             let header = Data("\(line) HTTP/1.1\r\nHost: \(origin ?? host)".utf8)
             return LANHTTP.response(to: header, path: path, host: host) { date in
+                pageRenderCount += 1
                 let selected = date ?? monday
                 let details = DayDetails(plan: week[selected.weekdayIndex], today: monday, pantry: PantryState(),
                                          coffee: preferences, ruofanByDate: [selected.key: true])
@@ -487,6 +591,10 @@ struct PlanChecks {
                "The mobile page renders today's workout and the shake")
         expect(today.body.contains("拿铁用 200 克") && today.body.contains("action=\"/example/\""),
                "The page includes the live milk split and date selector")
+        expect(today.body.components(separatedBy: #"<p class="meal-nutrition muted">"#).count == 3,
+               "Both measured home meals display their own nutrition estimate")
+        let navigation = today.body.components(separatedBy: "</nav>").first ?? ""
+        expect(navigation.contains(#"type="date""#), "Any date is reachable from the top of the mobile page")
         expect(today.body.contains("23:30 · 按需") && today.body.contains("两餐都确认吃完后"),
                "The mobile page shows the optional time and waits for two confirmations")
         expect(today.body.contains("&lt;script&gt;bad &amp; unsafe&lt;/script&gt;") && !today.body.contains("<script>"),
@@ -494,13 +602,17 @@ struct PlanChecks {
         let friday = request("GET \(path)?date=\(monday.addingDays(4).key)")
         expect(friday.body.contains("便利店鸡胸和红薯") && !friday.body.contains("270 毫升"),
                "Selecting a travel date renders the travel itinerary")
+        expect(!friday.body.contains(#"<p class="meal-nutrition muted">"#),
+               "Unweighed travel meals do not show a calorie estimate")
         expect(request("GET /").status.hasPrefix("404") && request("GET \(path)", from: "other.example").status.hasPrefix("404"),
                "The page is served solely on the session path and local host")
         expect(request("GET \(path)?date=2026-02-29").status.hasPrefix("400"), "Malformed dates are rejected")
         expect(request("POST \(path)").status.hasPrefix("405"), "The phone cannot write to the plan")
+        let previousRenderCount = pageRenderCount
         let head = request("HEAD \(path)")
-        expect(head.status == "200 OK" && !String(decoding: head.data, as: UTF8.self).contains("<!doctype html>"),
-               "HEAD returns only headers")
+        let headText = String(decoding: head.data, as: UTF8.self)
+        expect(head.status == "200 OK" && headText.hasSuffix("\r\n\r\n") && !headText.contains("Content-Length:") &&
+               pageRenderCount == previousRenderCount, "HEAD returns headers without constructing a meal plan")
     }
 
     private static func checkLateSnack(on monday: PlanDay) {
@@ -524,6 +636,18 @@ struct PlanChecks {
         expect(state.confirm(plan.meals.second, slot: .second, day: monday), "The second regular meal can finish the day")
         let ordinary = details().lateSnack!
         let planned = PantryPlanner.nutrition(of: plan.meals.first.foods + plan.meals.second.foods)
+        let tightGoal = Int(planned.energy) + 23
+        let household = [PantryItem(name: "黄瓜", grams: 100, weight: .prepared)]
+        let limited = LateSnackPlan(menu: details().menu, reference: plan.meals, coffee: details().coffee,
+                                    recorded: nil, inventory: household, calorieGoal: tightGoal)
+        expect(limited.choices.count == 2 && limited.choices[0].usesStock && !limited.choices[1].usesStock &&
+               limited.choices.allSatisfy { planned.energy + $0.nutrition.energy <= Double(tightGoal) },
+               "Both pantry and independent snacks fit the remaining personal budget")
+        let tightPlain = LateSnackPlan(menu: details().menu, reference: plan.meals, coffee: details().coffee,
+                                       recorded: nil, calorieGoal: tightGoal)
+        expect(!tightPlain.choices.isEmpty && tightPlain.choices.allSatisfy {
+            !$0.usesStock && planned.energy + $0.nutrition.energy <= Double(tightGoal)
+        }, "An empty pantry gets small independent options when only a small calorie allowance remains")
         expect(ordinary.mealsAreComplete && ordinary.intake == planned && ordinary.recorded == nil,
                "The ordinary latte's milk is counted only once with the confirmed meals")
         expect(ordinary.choices.first?.title == "水煮蛋配黄瓜", "Meals already containing yogurt and fruit get a different suggestion")
@@ -659,7 +783,7 @@ struct PlanChecks {
                "Slice-based starch substitutions still satisfy the existing nutrition bounds")
     }
 
-    private static func checkCoffee(on day: PlanDay) {
+    @MainActor private static func checkCoffee(on day: PlanDay) {
         var preferences = CoffeePreferences()
         let nextDay = day.addingDays(1)
         expect(preferences.serving(on: day, today: day) == nil, "A coffee is never assumed before the user chooses")
@@ -675,6 +799,24 @@ struct PlanChecks {
                "Skipping coffee for one day keeps the usual preference")
         preferences.byDate.removeValue(forKey: nextDay.key)
         expect(preferences.serving(on: nextDay, today: day)?.choice == .latte, "The user can restore the usual coffee")
+
+        let suite = "MealTraining.CoffeeTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CoffeeStore(defaults: defaults)
+        let usual = CoffeeServing(choice: .latte, latteMilkGrams: 325)
+        store.keepUsualWithMeal(on: day)
+        expect(store.preferences.byDate.isEmpty, "Meals without a coffee selection keep an empty coffee history")
+        store.setUsual(usual)
+        store.keepUsualWithMeal(on: day)
+        store.setUsual(CoffeeServing(choice: .americano))
+        store.keepUsualWithMeal(on: day)
+        expect(CoffeeStore(defaults: defaults).preferences.serving(on: day, today: nextDay) == usual,
+               "Confirming a meal retains the default latte and grams across later default changes and relaunch")
+        store.useUsual(on: day, withRecordedMeal: true)
+        store.useUsual(on: nextDay, withRecordedMeal: false)
+        expect(store.preferences.byDate[day.key]?.choice == .americano && store.preferences.byDate[nextDay.key] == nil,
+               "Restoring the usual coffee snapshots a recorded day and keeps future dates following the default")
 
         let baseline = DailyMeals.atHome(on: day)
         let plannedMilk = baseline.second.foods.first { $0.name == "纯牛奶" }!
@@ -841,6 +983,22 @@ struct PlanChecks {
                pantry.items.last?.grams == 300, "Confirming a 100 g serving deducts exactly that amount")
 
         let tomato = PantryItem(name: "番茄", grams: 225, weight: .prepared)
+        var refills = PantryState(items: [tomato, cucumber])
+        expect(refills.markUsedUp(cucumber.id, on: monday) &&
+               refills.saveItem(name: "小番茄", grams: 75, weight: .prepared, editing: nil, on: monday) &&
+               refills.items[0].id == tomato.id && refills.items[0].grams == 300 &&
+               refills.items[0].available(on: monday)?.grams == 225 &&
+               refills.items[0].available(on: tomorrow)?.grams == 300,
+               "Adding a measured refill preserves the old grams and defers only the new grams")
+        expect(!refills.saveItem(name: "番茄", grams: nil, weight: .prepared, editing: nil, on: monday) &&
+               !refills.saveItem(name: "番茄", grams: 50, weight: .prepared, editing: cucumber.id, on: monday) &&
+               refills.items.count == 2 && refills.items[0].grams == 300,
+               "An ambiguous unweighed addition or a colliding rename cannot overwrite inventory")
+        let eggs = PantryItem(name: "鸡蛋", grams: 70, weight: .prepared)
+        let eggMeal = PantryPlanner.meals(DailyMeals.atHome(on: tomorrow), remaining: [eggs]).first
+        expect(eggMeal.foods.filter { $0.name == eggs.name }.allSatisfy { $0.grams == 50 } &&
+               eggMeal.foods.contains(FoodPortion(eggs.name, grams: 50, pantryID: eggs.id)),
+               "A partial egg inventory supplies whole portions, leaving the remainder available")
         var partial = PantryState(items: [tomato])
         let baseline = DailyMeals.atHome(on: tomorrow)
         let first = partial.menu(for: baseline, on: tomorrow, today: tomorrow, isAway: false).meals.first
@@ -870,8 +1028,11 @@ struct PlanChecks {
         expect(migratedStock.setDeferred(true, for: legacyToast, on: monday) &&
                migratedStock.items[0].available(on: monday) == nil,
                "An item recorded before the update can be moved to tomorrow")
+        expect(migratedStock.saveItem(name: toastName, grams: 100, weight: .prepared, editing: nil, on: monday) &&
+               migratedStock.items[0].available(on: monday) == nil && migratedStock.items[0].grams == 500,
+               "A refill of manually deferred stock also respects its selected start date")
         expect(migratedStock.setDeferred(false, for: legacyToast, on: monday) &&
-               migratedStock.items[0].available(on: monday)?.grams == 400,
+               migratedStock.items[0].available(on: monday)?.grams == 500,
                "The user can restore an item's eligibility")
 
         do {

@@ -60,7 +60,7 @@ struct Workout: Equatable {
                                lesson: "https://fitness.apple.com/us/workout-type/strength/1478042983")
     static let core = Self(.core, "核心训练", "10–20", "选一节 Apple Fitness+ Core。可以从 10 分钟练起，按教练提示选择合适的动作。",
                            lesson: "https://fitness.apple.com/us/workout-type/core/1478042986")
-    static let run = Self(.run, "轻松跑", "45–60", "跑到还能说完整句子的强度，心率 145 可作辅助参考。")
+    static let run = Self(.run, "轻松跑", "45–60", "保持能说完整句子的速度，累了可以改为快走。")
     static let shortRun = Self(.run, "轻松跑或快走", "30–45", "用能说完整句子的速度跑或快走，按当天腿部疲劳调整。")
     static let hiit = Self(.hiit, "低冲击 HIIT", "10–20", "跟 Apple Fitness+ 左侧教练做低冲击版本。前两周选短课，恢复顺利后可以试 30 分钟。",
                            lesson: "https://fitness.apple.com/us/studio-collection/hiit-workouts-you-can-make-low-impact/1691767740")
@@ -91,7 +91,7 @@ struct DayPlan: Identifiable {
     var id: PlanDay { day }
 }
 
-struct TrainingPlan {
+struct TrainingPlan: Equatable {
     let awayDays: Set<PlanDay>
     let indoorDays: Set<PlanDay>
     var temperatures: [String: Double] = [:]

@@ -178,24 +178,25 @@ enum FoodCatalog {
             .filter { !$0.isWhitespace }
     }
 
-    static func food(named name: String) -> PantryFood? { aliases[key(name)] }
+    static func food(named name: String) -> PantryFood? { aliases[name] ?? aliases[key(name)] }
 
     static func ingredients(in group: FoodGroup) -> [PantryFood] {
         foods.filter { $0.group == group }
     }
 
     static func search(_ input: String) -> [PantryFood] {
-        if case .excluded = assess(input) { return [] }
+        let assessment = assess(input)
+        if case .excluded = assessment { return [] }
         let query = searchKey(input)
         if query.isEmpty {
             let common = ["土豆", "鸡蛋", "鸡胸肉", "三文鱼", "红薯", "无糖酸奶", "无糖高蛋白酸奶", "西兰花"]
-            return common.compactMap(food(named:)) + searchIndex.map(\.food).filter { !common.contains($0.name) }
+            return common.compactMap(food(named:)) + foods.filter { $0.group != .oil && !common.contains($0.name) }
         }
 
         let wordParts = input.split(whereSeparator: \.isWhitespace).map { searchKey(String($0)) }.filter { !$0.isEmpty }
         let usesPinyin = query.count >= 2 && query.utf8.allSatisfy { (97...122).contains($0) }
         let directMatch: PantryFood?
-        if case .suitable(let food, _) = assess(input) { directMatch = food } else { directMatch = nil }
+        if case .suitable(let food, _) = assessment { directMatch = food } else { directMatch = nil }
         let matches = searchIndex.enumerated().compactMap { index, entry -> (food: PantryFood, rank: Int, extra: Int, index: Int)? in
             if entry.food == directMatch { return (entry.food, 0, 0, index) }
             var best: (rank: Int, extra: Int)?
@@ -281,7 +282,7 @@ enum FoodCatalog {
         return .unknown
     }
 
-    private static func exclusion(for name: String) -> String? {
+    private static let exclusionRules: [([String], String)] = {
         let rules: [([String], String)] = [
             (["油炸", "炸鸡", "炸鱼", "炸虾", "炸猪", "炸排", "炸串", "薯条", "薯片", "油条", "油饼", "锅包肉", "fried", "chips"], "油炸食品和高油点心已排除。"),
             (["奶茶", "含糖饮料", "甜饮料", "果汁", "可乐", "雪碧", "汽水", "水果茶", "果茶", "糖浆", "含糖豆浆", "甜豆浆", "甜酸奶", "含糖酸奶", "乳酸菌饮料", "milk tea", "soda", "juice"], "这些饮料或甜乳品不参与排餐。"),
@@ -292,7 +293,11 @@ enum FoodCatalog {
             (["啤酒", "红酒", "白酒", "葡萄酒", "鸡尾酒", "酒精", "威士忌", "清酒", "beer", "wine"], "酒类已排除。"),
             (["烹调油", "橄榄油", "食用油", "猪油", "黄油", "花生油", "炸油", "沙拉酱", "蛋黄酱"], "用油和酱料按原菜单份量。")
         ]
-        for (matches, reason) in rules where matches.contains(where: { name.contains(key($0)) }) {
+        return rules.map { (terms, reason) in (terms.map(key), reason) }
+    }()
+
+    private static func exclusion(for name: String) -> String? {
+        for (matches, reason) in exclusionRules where matches.contains(where: { name.contains($0) }) {
             return reason
         }
         return nil

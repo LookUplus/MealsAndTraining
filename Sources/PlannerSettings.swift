@@ -9,7 +9,7 @@ struct PlannerSettings: View {
 
     @State private var cityQuery = ""
     @State private var suggestions: [ForecastPlace] = []
-    @State private var searching = false
+    @State private var citySearch: Task<Void, Never>?
     @State private var searchNote: String?
 
     var body: some View {
@@ -37,8 +37,9 @@ struct PlannerSettings: View {
                             .textFieldStyle(.roundedBorder)
                             .accessibilityLabel("搜索预报城市")
                             .onSubmit(searchCities)
+                            .onChange(of: trimmedQuery) { _, _ in resetSearch() }
                         Button("搜索", action: searchCities)
-                            .disabled(searching || trimmedQuery.count < 2)
+                            .disabled(citySearch != nil || trimmedQuery.count < 2)
                     }
                     if let searchNote { caption(searchNote) }
                     ForEach(suggestions) { place in
@@ -114,31 +115,36 @@ struct PlannerSettings: View {
         }
         .frame(width: 484, height: 510)
         .background(Theme.canvas)
+        .onDisappear { resetSearch() }
     }
 
     private var trimmedQuery: String { cityQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func searchCities() {
         let query = trimmedQuery
-        guard query.count >= 2, !searching else { return }
-        searching = true
+        guard query.count >= 2, citySearch == nil else { return }
         suggestions = []
         searchNote = "正在搜索城市…"
-        Task { @MainActor in
-            defer { searching = false }
+        citySearch = Task { @MainActor in
+            defer { if !Task.isCancelled { citySearch = nil } }
             do {
                 let cleaned = query.hasSuffix("市") && query.count > 2 ? String(query.dropLast()) : query
                 let results = try await OpenMeteo.search(cleaned)
-                guard trimmedQuery == query else {
-                    searchNote = nil
-                    return
-                }
+                guard !Task.isCancelled, trimmedQuery == query else { return }
                 suggestions = results
                 searchNote = results.isEmpty ? "请试试城市的拼音或英文名。" : "选择用于晚间预报的城市。"
             } catch {
+                guard !Task.isCancelled, trimmedQuery == query else { return }
                 searchNote = "暂时搜不到城市，请稍后重试。"
             }
         }
+    }
+
+    private func resetSearch() {
+        citySearch?.cancel()
+        citySearch = nil
+        suggestions = []
+        searchNote = nil
     }
 
     private func openSystemSettings() {

@@ -4,7 +4,7 @@ struct LateSnack: Codable, Equatable, Identifiable {
     let title: String
     let foods: [FoodPortion]
 
-    var id: String { title }
+    var id: String { "\(title)/\(usesStock ? "stock" : "regular")" }
     var usesStock: Bool { foods.contains { $0.pantryID != nil } }
 
     var stockUsageText: String? {
@@ -51,7 +51,7 @@ struct LateSnackPlan {
     }
 
     init(menu: PantryMenu, reference: DailyMeals, coffee: CoffeePlan, recorded: LateSnack?,
-         inventory: [PantryItem] = [], proteinGoal: Double = PantryPlanner.proteinReference) {
+         inventory: [PantryItem] = [], proteinGoal: Double = PantryPlanner.proteinReference, calorieGoal: Int? = nil) {
         confirmedCount = menu.confirmed.count
         self.recorded = recorded
         includesCoffee = coffee.serving.map { $0.choice != .skip } ?? false
@@ -77,29 +77,61 @@ struct LateSnackPlan {
         intake = consumed
         let base = PantryPlanner.nutrition(of: reference.first.foods + reference.second.foods)
 
-        if consumed.protein < min(proteinGoal, base.protein) {
-            choices = Self.prioritizingStock(in: [Self.proteinYogurt, Self.eggAndSoyMilk], from: inventory,
-                                            maximumEnergy: 160, minimumProtein: 12)
-            message = "按已确认的份量估算，蛋白质低于原餐单参考。还饿的话，可以优先选一份带蛋白质的。"
+        let recipes: [LateSnack]
+        let maximumEnergy: Double
+        let needsProtein = consumed.protein < min(proteinGoal, base.protein)
+        var needsFruit = false
+        let advice: String
+        if needsProtein {
+            recipes = [Self.proteinYogurt, Self.eggAndSoyMilk]
+            maximumEnergy = 160
+            advice = "按已确认的份量估算，蛋白质低于原餐单参考。还饿的话，可以优先选一份带蛋白质的。"
         } else if consumed.energy > base.energy + PantryPlanner.energyTolerance {
-            choices = Self.prioritizingStock(in: [Self.eggAndCucumber, Self.apple], from: inventory, maximumEnergy: 100)
-            message = "已记录的摄入高于原餐单估算。还饿的话，可以先选一小份。"
+            recipes = [Self.eggAndCucumber, Self.apple]
+            maximumEnergy = 100
+            advice = "已记录的摄入高于原餐单估算。还饿的话，可以先选一小份。"
         } else if !eaten.contains(where: { FoodCatalog.food(named: $0.name)?.group == .fruit }) {
-            choices = Self.prioritizingStock(in: [Self.yogurtAndBanana, Self.apple], from: inventory,
-                                            maximumEnergy: 150, includesFruit: true)
-            message = "两餐记录里没有水果。想垫一点的话，可以加一小份水果。"
+            recipes = [Self.yogurtAndBanana, Self.apple]
+            maximumEnergy = 150
+            needsFruit = true
+            advice = "两餐记录里没有水果。想垫一点的话，可以加一小份水果。"
         } else if eaten.contains(where: { FoodCatalog.food(named: $0.name)?.group == .yogurt }) {
-            choices = Self.prioritizingStock(in: [Self.eggAndCucumber, Self.soyMilk], from: inventory, maximumEnergy: 150)
-            message = "两餐记录里已有酸奶和水果。还饿的话，下面任选一小份。"
+            recipes = [Self.eggAndCucumber, Self.soyMilk]
+            maximumEnergy = 150
+            advice = "两餐记录里已有酸奶和水果。还饿的话，下面任选一小份。"
         } else {
-            choices = Self.prioritizingStock(in: [Self.proteinYogurt, Self.eggAndCucumber], from: inventory, maximumEnergy: 150)
-            message = "两餐的蛋白质已达到原餐单参考。还饿的话，下面挑一小份就好。"
+            recipes = [Self.proteinYogurt, Self.eggAndCucumber]
+            maximumEnergy = 150
+            advice = "两餐的蛋白质已达到原餐单参考。还饿的话，下面挑一小份就好。"
+        }
+        let remaining = calorieGoal.map { max(0, Double($0) - consumed.energy) }
+        let limit = min(maximumEnergy, remaining ?? maximumEnergy)
+        let options = Self.prioritizingStock(in: recipes, from: inventory, maximumEnergy: limit,
+                                             minimumProtein: needsProtein ? 12 : 0, includesFruit: needsFruit)
+        if let remaining, options.isEmpty {
+            let available = Int(remaining)
+            choices = Self.prioritizingStock(in: [Self.cucumber, Self.tomato], from: inventory, maximumEnergy: limit)
+            if choices.isEmpty {
+                let source = includesCoffee ? "两餐及咖啡" : "两餐"
+                message = "按\(source)估算，今天已接近或达到个人能量目标，未安排额外加餐。"
+            } else {
+                message = "距离个人能量目标约有 \(available) 大卡，还饿的话可以选一小份。"
+            }
+        } else {
+            choices = options
+            message = advice
         }
     }
 
     private static func prioritizingStock(in recipes: [LateSnack], from inventory: [PantryItem], maximumEnergy: Double,
                                            minimumProtein: Double = 0, includesFruit: Bool = false) -> [LateSnack] {
-        guard !inventory.isEmpty else { return recipes }
+        func fits(_ candidate: LateSnack) -> Bool {
+            let nutrition = candidate.nutrition
+            return nutrition.energy <= maximumEnergy && nutrition.protein >= minimumProtein &&
+                (!includesFruit || candidate.foods.contains { FoodCatalog.food(named: $0.name)?.group == .fruit })
+        }
+        let plainOptions = recipes.filter(fits)
+        guard !inventory.isEmpty else { return plainOptions }
         let standalone = inventory.compactMap { stockServing($0, maximumEnergy: maximumEnergy) }
         let withStock = recipes.map { recipe in
             let foods = recipe.foods.map { portion -> FoodPortion in
@@ -113,12 +145,6 @@ struct LateSnackPlan {
             return LateSnack(title: recipe.title, foods: foods)
         }
 
-        func fits(_ candidate: LateSnack) -> Bool {
-            let nutrition = candidate.nutrition
-            return nutrition.energy <= maximumEnergy && nutrition.protein >= minimumProtein &&
-                (!includesFruit || candidate.foods.contains { FoodCatalog.food(named: $0.name)?.group == .fruit })
-        }
-
         let direct = (standalone + withStock).first { $0.usesStock && fits($0) }
         let stockChoice = direct ?? standalone.lazy.compactMap { stock in
             withStock.lazy.compactMap { recipe -> LateSnack? in
@@ -129,9 +155,19 @@ struct LateSnackPlan {
             }.first(where: fits)
         }.first
 
-        guard let stockChoice,
-              let plain = recipes.first(where: { $0.title != stockChoice.title }) else { return recipes }
-        return [stockChoice, plain]
+        guard let stockChoice else { return plainOptions }
+        if let plain = plainOptions.first(where: { $0.title != stockChoice.title }) ?? plainOptions.first {
+            return [stockChoice, plain]
+        }
+        if let alternate = [Self.cucumber, Self.tomato, Self.apple, Self.proteinYogurt]
+            .first(where: { $0.title != stockChoice.title && fits($0) }) {
+            return [stockChoice, alternate]
+        }
+        let standardFoods = stockChoice.foods.map { portion in
+            guard let grams = portion.grams else { return portion }
+            return FoodPortion(portion.name, grams: grams, weight: portion.weight)
+        }
+        return [stockChoice, LateSnack(title: stockChoice.title, foods: standardFoods)]
     }
 
     private static func stockServing(_ item: PantryItem, maximumEnergy: Double) -> LateSnack? {
@@ -169,6 +205,8 @@ struct LateSnackPlan {
         return LateSnack(title: title, foods: [FoodPortion(food.name, grams: grams, weight: item.weight, pantryID: item.id)])
     }
 
+    private static let cucumber = LateSnack(title: "黄瓜", foods: [FoodPortion("黄瓜", grams: 100)])
+    private static let tomato = LateSnack(title: "番茄", foods: [FoodPortion("番茄", grams: 100)])
     private static let yogurt = LateSnack(title: "无糖酸奶", foods: [FoodPortion("无糖酸奶", grams: 120)])
     private static let proteinYogurt = LateSnack(title: "无糖高蛋白酸奶", foods: [
         FoodPortion("无糖高蛋白酸奶", grams: 150)

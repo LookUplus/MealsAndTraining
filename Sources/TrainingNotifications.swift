@@ -13,6 +13,8 @@ final class TrainingNotifications {
     @ObservationIgnored private var requestedPlan: TrainingPlan?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var scheduled: [WorkoutReminder]?
+    @ObservationIgnored private var lastEvaluation: (plan: TrainingPlan, zone: String, window: DateInterval)?
+    @ObservationIgnored private var clearedPending = false
 
     private static let enabledKey = "trainingNotifications.v1"
     private static let noticeDayKey = "weatherChangeNotice.v1"
@@ -48,6 +50,7 @@ final class TrainingNotifications {
 
     func disable() {
         enabled = false
+        problem = nil
         defaults.set(false, forKey: Self.enabledKey)
     }
 
@@ -67,42 +70,57 @@ final class TrainingNotifications {
     private func apply(_ plan: TrainingPlan) async {
         authorization = (await center.notificationSettings()).authorizationStatus
         guard enabled, hasPermission else {
+            guard !clearedPending else { return }
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(WorkoutReminder.prefix) }
             if !old.isEmpty { center.removePendingNotificationRequests(withIdentifiers: old) }
             scheduled = nil
+            lastEvaluation = nil
+            clearedPending = true
             return
         }
 
+        clearedPending = false
         let now = Date()
         let calendar = PlanDay.calendar
+        let zone = calendar.timeZone.identifier
+        if let lastEvaluation, lastEvaluation.plan == plan, lastEvaluation.zone == zone,
+           now >= lastEvaluation.window.start, now < lastEvaluation.window.end { return }
+        lastEvaluation = nil
+
         let reminders = WorkoutReminder.schedule(for: plan, now: now, calendar: calendar)
         let previous = scheduled ?? []
         if let sent = previous.first(where: { $0.day == PlanDay(now) && $0.at <= now && $0.automaticIndoor }) {
             defaults.set(sent.day.key, forKey: Self.noticeDayKey)
         }
-        if scheduled != reminders {
-            let wanted = Set(reminders.map(\.id))
-            let pending = await center.pendingNotificationRequests()
-            let obsolete = pending.map(\.identifier).filter { $0.hasPrefix(WorkoutReminder.prefix) && !wanted.contains($0) }
-            if !obsolete.isEmpty { center.removePendingNotificationRequests(withIdentifiers: obsolete) }
+        let wanted = Set(reminders.map(\.id))
+        let pending = await center.pendingNotificationRequests()
+        let obsolete = pending.map(\.identifier).filter { $0.hasPrefix(WorkoutReminder.prefix) && !wanted.contains($0) }
+        if !obsolete.isEmpty { center.removePendingNotificationRequests(withIdentifiers: obsolete) }
 
-            do {
-                for reminder in reminders where !previous.contains(reminder) {
-                    let trigger = UNCalendarNotificationTrigger(
-                        dateMatching: calendar.dateComponents([.timeZone, .year, .month, .day, .hour, .minute],
-                                                              from: reminder.at), repeats: false)
-                    try await center.add(UNNotificationRequest(identifier: reminder.id, content: content(for: reminder),
-                                                               trigger: trigger))
-                }
-                scheduled = reminders
-                problem = nil
-            } catch {
-                problem = "训练提醒暂时排不进去，App 会自动重试。"
+        do {
+            for reminder in reminders {
+                if let existing = pending.first(where: { $0.identifier == reminder.id }),
+                   let trigger = existing.trigger as? UNCalendarNotificationTrigger,
+                   trigger.nextTriggerDate() == reminder.at,
+                   existing.content.title == reminder.title, existing.content.body == reminder.body,
+                   existing.content.userInfo["automaticIndoor"] as? Bool == reminder.automaticIndoor { continue }
+                let trigger = UNCalendarNotificationTrigger(
+                    dateMatching: calendar.dateComponents([.timeZone, .year, .month, .day, .hour, .minute],
+                                                          from: reminder.at), repeats: false)
+                try await center.add(UNNotificationRequest(identifier: reminder.id, content: content(for: reminder),
+                                                           trigger: trigger))
             }
+            scheduled = reminders
+            problem = nil
+        } catch {
+            problem = "训练提醒暂时排不进去，App 会自动重试。"
         }
 
         if let replacement = WorkoutReminder.lateChange(for: plan, now: now, calendar: calendar) {
             await announceLateChange(replacement)
+        }
+        if problem == nil, let window = WorkoutReminder.evaluationWindow(at: now, calendar: calendar) {
+            lastEvaluation = (plan, zone, window)
         }
     }
 

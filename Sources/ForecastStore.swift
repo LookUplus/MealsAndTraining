@@ -14,6 +14,7 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
 
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let loadForecast: @Sendable (ForecastPlace, PlanDay, Calendar) async throws -> [String: EveningForecast]
     @ObservationIgnored private let location = CLLocationManager()
     @ObservationIgnored private var devicePlace: ForecastPlace?
     @ObservationIgnored private var lastLocationAttempt: Date?
@@ -23,13 +24,27 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var fetchID = UUID()
 
     private static let cityKey = "forecastCity.v1"
+    private static let cacheKey = "selectedCityForecast.v1"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         loadForecast: @escaping @Sendable (ForecastPlace, PlanDay, Calendar) async throws -> [String: EveningForecast]
+            = OpenMeteo.forecast(for:starting:calendar:)) {
         self.defaults = defaults
+        self.loadForecast = loadForecast
         if let data = defaults.data(forKey: Self.cityKey) {
             city = try? JSONDecoder().decode(ForecastPlace.self, from: data)
         }
         super.init()
+        if let data = defaults.data(forKey: Self.cacheKey) {
+            if let cache = try? JSONDecoder().decode(SavedCityForecast.self, from: data),
+               cache.applies(to: city, timeZone: PlanDay.calendar.timeZone, at: Date()) {
+                forecasts = cache.evenings
+                updatedAt = cache.updatedAt
+                fetchedZone = cache.timeZoneID
+            } else {
+                defaults.removeObject(forKey: Self.cacheKey)
+            }
+        }
         location.desiredAccuracy = kCLLocationAccuracyThreeKilometers
         location.delegate = self
         authorization = location.authorizationStatus
@@ -66,9 +81,14 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
     }
 
     func selectCity(_ place: ForecastPlace) {
+        if city == place {
+            refresh(force: true)
+            return
+        }
         guard let data = try? JSONEncoder().encode(place) else { return }
         city = place
         defaults.set(data, forKey: Self.cityKey)
+        devicePlace = nil
         isLocating = false
         problem = nil
         resetForecast()
@@ -80,10 +100,8 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         let calendar = PlanDay.calendar
         let zone = calendar.timeZone.identifier
         if let fetchedZone, fetchedZone != zone { resetForecast() }
-        if let updatedAt, now.timeIntervalSince(updatedAt) > 6 * 60 * 60 {
-            forecasts = [:]
-            self.updatedAt = nil
-            onChange?()
+        if let updatedAt, !SavedCityForecast.isFresh(updatedAt, at: now) {
+            resetForecast()
         }
 
         authorization = location.authorizationStatus
@@ -106,7 +124,7 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         let approachingTraining = evening.map {
             now >= $0.start.addingTimeInterval(-40 * 60) && now < $0.start
         } ?? false
-        let interval: TimeInterval = approachingTraining ? 5 * 60 : 30 * 60
+        let interval: TimeInterval = approachingTraining || problem != nil ? 5 * 60 : 30 * 60
         guard force || lastForecastAttempt.map({ now.timeIntervalSince($0) >= interval }) != false else { return }
         lastForecastAttempt = now
         fetchedZone = zone
@@ -115,12 +133,20 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         let request = UUID()
         fetchID = request
 
-        fetchTask = Task { @MainActor [weak self] in
+        fetchTask = Task { @MainActor [weak self, loadForecast] in
             do {
-                let forecast = try await OpenMeteo.forecast(for: place, starting: PlanDay(now), calendar: calendar)
+                let forecast = try await loadForecast(place, PlanDay(now), calendar)
                 guard let self, self.fetchID == request else { return }
                 self.forecasts = forecast
-                self.updatedAt = Date()
+                let updatedAt = Date()
+                self.updatedAt = updatedAt
+                if self.city == place {
+                    let cache = SavedCityForecast(cityID: place.id, timeZoneID: zone, updatedAt: updatedAt,
+                                                  evenings: forecast)
+                    if let data = try? JSONEncoder().encode(cache) {
+                        self.defaults.set(data, forKey: Self.cacheKey)
+                    }
+                }
                 self.completeRequest()
                 self.onChange?()
             } catch {
@@ -152,6 +178,7 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         updatedAt = nil
         lastForecastAttempt = nil
         fetchedZone = nil
+        defaults.removeObject(forKey: Self.cacheKey)
         onChange?()
     }
 

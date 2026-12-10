@@ -150,9 +150,18 @@ struct PantryState: Codable {
         var entry = PantryItem(id: id ?? UUID(), name: name, grams: grams, weight: weight)
         let duplicate = items.firstIndex { $0.id != id && $0.matchingKey == entry.matchingKey }
         let edited = items.firstIndex { $0.id == id }
-        let target = duplicate ?? edited
+        // An edit replaces the remaining total. An addition records a new quantity.
+        // Unknown weights cannot be summed, and renaming must not erase another row.
+        if id != nil && (edited == nil || duplicate != nil) { return false }
+        let target = edited ?? duplicate
         if let target {
             let previous = items[target]
+            if id == nil, previous.grams != 0 {
+                guard let existing = previous.grams, let grams, grams > 0 else { return false }
+                let sum = existing.addingReportingOverflow(grams)
+                guard !sum.overflow else { return false }
+                entry.grams = sum.partialValue
+            }
             let sameFood = previous.matchingKey == entry.matchingKey
             entry.id = previous.id
             if entry.canBePlanned {
@@ -162,7 +171,6 @@ struct PantryState: Codable {
                 markedUsedDay = today.key
             }
             items[target] = entry
-            if duplicate != nil, let edited { items.remove(at: edited) }
         } else {
             if entry.canBePlanned {
                 entry.deferredStock = newDeferral(for: entry, previous: nil, isAddition: true, today: today)
@@ -185,7 +193,7 @@ struct PantryState: Codable {
 
         if let grams = entry.grams, let previousGrams = previous?.grams {
             // A quantity edit is the new total. Keep the previous eligible amount at most.
-            let increase = defersNewStock ? max(0, grams - previousGrams) : 0
+            let increase = max(0, grams - previousGrams)
             let held = min(grams, (pending?.grams ?? 0) + increase)
             return held > 0 ? PantryItem.DeferredStock(fromDay: start, grams: held) : nil
         }
@@ -225,7 +233,8 @@ struct PantryState: Codable {
         }
         let remaining = day < today ? [] : availableItems(on: day)
         let customized = (mealOverrides?[day.key] ?? [:]).filter { confirmed[$0.key] == nil }
-        let usesRuofan = customized[.first]?.usesRuofan ?? ruofanChoice ?? remaining.contains(where: \.hasRuofanServing)
+        let usesRuofan = confirmed[.first]?.usesRuofan ?? customized[.first]?.usesRuofan
+            ?? ruofanChoice ?? remaining.contains(where: \.hasRuofanServing)
         let planned = usesRuofan ? (ruofanMeals ?? defaults.usingRuofan()) : defaults
 
         return PantryMenu(meals: PantryPlanner.meals(planned, remaining: remaining, confirmed: confirmed,
@@ -310,6 +319,15 @@ struct PantryState: Codable {
     }
 }
 
+private extension PantryFood {
+    var stockIncrement: Int {
+        if name == FoodCatalog.wholeWheatToast.name { return FoodCatalog.toastPortionGrams }
+        if group == .egg { return 50 }
+        if group == .shake { return RuofanShake.grams }
+        return 1
+    }
+}
+
 enum PantryPlanner {
     static let energyTolerance: Double = 25
     static let proteinReference: Double = 110
@@ -366,16 +384,20 @@ enum PantryPlanner {
         }
         for slot in MealSlot.allCases where fixed[slot] == nil {
             guard let meal = customized[slot] else { continue }
-            let portions = meal.foods.map { portion -> FoodPortion in
-                guard let id = portion.pantryID, let grams = portion.grams else { return portion }
-                if let index = stock.firstIndex(where: { $0.item.id == id && $0.food.name == portion.name &&
-                    $0.item.weight == portion.weight && $0.limit >= grams }),
-                   grams <= stock[index].food.dailyStockLimit - usedByFood[portion.name, default: 0] {
-                    stock[index].use(grams)
-                    usedByFood[portion.name, default: 0] += grams
-                    return portion
-                }
-                return FoodPortion(portion.name, grams: grams, weight: portion.weight)
+            let portions = meal.foods.flatMap { portion -> [FoodPortion] in
+                guard let id = portion.pantryID, let grams = portion.grams else { return [portion] }
+                let regular = FoodPortion(portion.name, grams: grams, weight: portion.weight)
+                guard let index = stock.firstIndex(where: { $0.item.id == id && $0.food.name == portion.name &&
+                    $0.item.weight == portion.weight }) else { return [regular] }
+                let candidate = stock[index]
+                let limit = min(grams, candidate.limit, candidate.food.dailyStockLimit - usedByFood[portion.name, default: 0])
+                let used = limit == grams ? grams : limit - limit % candidate.food.stockIncrement
+                guard used > 0 else { return [regular] }
+                stock[index].use(used)
+                usedByFood[portion.name, default: 0] += used
+                if used == grams { return [portion] }
+                return [FoodPortion(portion.name, grams: used, weight: portion.weight, pantryID: id),
+                        FoodPortion(portion.name, grams: grams - used, weight: portion.weight)]
             }
             fixed[slot] = Meal(title: meal.title, foods: merging(portions))
         }
@@ -449,8 +471,7 @@ enum PantryPlanner {
         let measuresByWeight = slot.food.group == .vegetable || (slot.reservedMilk > 0 && stock.food.isDairyMilk)
         let ratio = measuresByWeight ? 1 : original.energy / replacement.energy
         let replaceable = slot.replaceableGrams(with: stock.food)
-        let toastName = FoodCatalog.wholeWheatToast.name
-        let portionSize = FoodCatalog.toastPortionGrams
+        let portionSize = slot.food.stockIncrement
 
         func acceptable(stock grams: Int, original reduced: Int) -> Exchange? {
             let energy = (Double(grams) * replacement.energy - Double(reduced) * original.energy) / 100
@@ -460,7 +481,7 @@ enum PantryPlanner {
             return (grams, reduced, energy, protein)
         }
 
-        if slot.food.name == toastName {
+        if portionSize > 1 {
             let completePortions = replaceable / portionSize
             for count in stride(from: completePortions, through: 1, by: -1) {
                 let reduced = count * portionSize
@@ -480,11 +501,10 @@ enum PantryPlanner {
 
         let maxGrams = min(stockLimit, Int((amount * ratio + 0.0001).rounded(.down)))
         guard maxGrams > 0 else { return nil }
-        let isToast = stock.food.name == toastName
-        let rounded = isToast ? maxGrams - maxGrams % portionSize
+        let step = stock.food.stockIncrement
+        let rounded = step > 1 ? maxGrams - maxGrams % step
             : (maxGrams == stock.available || maxGrams < 5 ? maxGrams : maxGrams - maxGrams % 5)
-        let minimum = isToast ? portionSize : max(1, rounded - 4)
-        let step = isToast ? portionSize : 1
+        let minimum = step > 1 ? step : max(1, rounded - 4)
 
         // Rounding the original serving to whole grams can change the estimates slightly.
         for grams in stride(from: rounded, through: minimum, by: -step) {

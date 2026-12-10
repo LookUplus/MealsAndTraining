@@ -3,7 +3,7 @@ import Foundation
 import Network
 import Observation
 
-private struct LANAddress {
+private struct LANAddress: Equatable {
     let name: String
     let host: IPv4Address
     let mask: UInt32
@@ -63,6 +63,7 @@ final class LANServer {
 
     private(set) var status: Status = .stopped
     @ObservationIgnored private var listener: NWListener?
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var clients: [ObjectIdentifier: NWConnection] = [:]
     @ObservationIgnored private var render: ((PlanDay?, String) -> String)?
     @ObservationIgnored private var binding: LANAddress?
@@ -107,7 +108,12 @@ final class LANServer {
             }
             listener.newConnectionHandler = { [weak self, weak listener] connection in
                 Task { @MainActor in
-                    guard let self, let listener, self.listener === listener, address.contains(connection.endpoint),
+                    guard let self, let listener, self.listener === listener else {
+                        connection.cancel()
+                        return
+                    }
+                    self.checkAddress()
+                    guard address.contains(connection.endpoint),
                           case .sharing(let url) = self.status, let port = url.port else {
                         connection.cancel()
                         return
@@ -115,6 +121,15 @@ final class LANServer {
                     self.accept(connection, path: path, host: "\(address.host):\(port)")
                 }
             }
+            let monitor = NWPathMonitor()
+            pathMonitor = monitor
+            monitor.pathUpdateHandler = { [weak self, weak listener] _ in
+                Task { @MainActor in
+                    guard let self, let listener, self.listener === listener else { return }
+                    self.checkAddress()
+                }
+            }
+            monitor.start(queue: .main)
             listener.start(queue: .main)
         } catch {
             fail("无法开启局域网共享。\(error.localizedDescription)")
@@ -122,13 +137,15 @@ final class LANServer {
     }
 
     func checkAddress() {
-        guard let binding, LANAddress.current()?.host != binding.host else { return }
-        fail("Mac 的网络地址已变更，请重新开启共享。")
+        guard let binding, LANAddress.current() != binding else { return }
+        fail("Mac 的局域网连接已变更，共享已停止。连接好后可重新开启。")
     }
 
     func stop() {
         let oldListener = listener
         listener = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
         binding = nil
         render = nil
         oldListener?.cancel()

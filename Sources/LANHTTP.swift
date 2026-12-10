@@ -14,13 +14,14 @@ enum LANHTTP {
             var headers = [
                 "HTTP/1.1 \(status)",
                 "Content-Type: \(isHTML ? "text/html" : "text/plain"); charset=utf-8",
-                "Content-Length: \(body.utf8.count)",
                 "Connection: close",
                 "Cache-Control: no-store",
                 "Referrer-Policy: no-referrer",
                 "X-Content-Type-Options: nosniff",
                 "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
             ]
+            // A dynamic HEAD response can omit the length without building the day's menu.
+            if !headersOnly || !isHTML { headers.append("Content-Length: \(body.utf8.count)") }
             if status == "405 Method Not Allowed" { headers.append("Allow: GET, HEAD") }
             let head = headers.joined(separator: "\r\n") + "\r\n\r\n"
             return Data((head + (headersOnly ? "" : body)).utf8)
@@ -58,6 +59,6 @@ enum LANHTTP {
             }
             day = parsed
         }
-        return Response(status: "200 OK", body: page(day), isHTML: true, headersOnly: isHead)
+        return Response(status: "200 OK", body: isHead ? "" : page(day), isHTML: true, headersOnly: isHead)
     }
 }

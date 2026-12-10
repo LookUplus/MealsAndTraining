@@ -19,7 +19,7 @@ struct MealTrainingApp: App {
                 .environment(\.locale, Locale(identifier: "zh_CN"))
                 .tint(Theme.accentInk)
                 .preferredColorScheme(appearance.colorScheme)
-                .frame(minWidth: 880, minHeight: 620)
+                .frame(minWidth: 620, minHeight: 540)
         }
         .defaultSize(width: 1140, height: 810)
         .windowToolbarStyle(.unified)
@@ -80,6 +80,7 @@ private struct PlannerView: View {
     @State private var showsPantry = false
     @State private var showsLANAccess = false
     @State private var showsNutritionProfile = false
+    @State private var showsCompactCalendar = false
 
     var body: some View {
         let week = runtime.training.week(containing: selection)
@@ -87,43 +88,58 @@ private struct PlannerView: View {
         let details = DayDetails(plan: day, today: today, pantry: pantry.state, coffee: coffee.preferences,
                                  awayDays: store.awayDays, ruofanByDate: store.ruofanByDate,
                                  personalMeals: nutrition.mealPlan)
-        let coffeeCard = CoffeeCard(plan: details.coffee, store: coffee, day: day.day, today: today, isAway: day.isAway)
+        let coffeeCard = CoffeeCard(plan: details.coffee, store: coffee, day: day.day, today: today,
+                                    isAway: day.isAway, hasRecordedMeal: !details.menu.confirmed.isEmpty)
 
-        HStack(spacing: 0) {
-            PlannerSidebar(month: $month, today: today, selection: selection,
-                           awayDays: store.awayDays, sickDays: store.sickDays, week: week,
-                           select: select, openDateRange: { showsDateRange = true },
-                           isAway: Binding(get: { store.awayDays.contains(selection) }, set: { enabled in
-                               runtime.setCalendarMark(.away, enabled: enabled, from: selection, through: selection)
-                           }),
-                           isSick: Binding(get: { store.sickDays.contains(selection) }, set: { enabled in
-                               runtime.setCalendarMark(.sick, enabled: enabled, from: selection, through: selection)
-                           }))
-
-            Rectangle().fill(Theme.line).frame(width: 1)
-
-            DayDetailView(details: details, coffee: coffeeCard, setWeather: { runtime.setWeather($0, on: day.day) },
-                          setRuofan: { enabled in
-                              if details.menu.customized.contains(.first) {
-                                  guard pantry.customize(nil, slot: .first, on: day.day) else { return }
-                              }
-                              store.setRuofan(enabled, on: day.day)
-                          }, confirmMeal: { slot in
-                              pantry.confirm(details.menu.meals[slot], slot: slot, day: day.day)
-                          }, undoMeal: { slot in
-                              pantry.undo(slot: slot, day: day.day)
-                          }, mealAlternatives: { name, slot in
-                              MealAlternatives.options(for: name, in: slot, details: details, pantry: pantry.state)
-                          }, applyMealAlternative: { name, choice, slot in
-                              applyMealAlternative(choice, replacing: name, slot: slot, plan: day)
-                          }, restoreMeal: { slot in
-                              pantry.customize(nil, slot: slot, on: day.day)
-                          }, recordLateSnack: { snack in
-                              pantry.recordLateSnack(snack, on: day.day)
-                          }, undoLateSnack: {
-                              pantry.undoLateSnack(on: day.day)
-                          })
-            .id(day.day)
+        GeometryReader { geometry in
+            let compact = geometry.size.width < 920
+            HStack(spacing: 0) {
+                if !compact {
+                    calendarSidebar(week)
+                    Divider()
+                }
+                DayDetailView(details: details, coffee: coffeeCard, setWeather: { runtime.setWeather($0, on: day.day) },
+                              setRuofan: { enabled in
+                                  if details.menu.customized.contains(.first) {
+                                      guard pantry.customize(nil, slot: .first, on: day.day) else { return }
+                                  }
+                                  store.setRuofan(enabled, on: day.day)
+                              }, confirmMeal: { slot in
+                                  if pantry.confirm(details.menu.meals[slot], slot: slot, day: day.day) {
+                                      coffee.keepUsualWithMeal(on: day.day)
+                                  }
+                              }, undoMeal: { slot in
+                                  pantry.undo(slot: slot, day: day.day)
+                              }, mealAlternatives: { name, slot in
+                                  MealAlternatives.options(for: name, in: slot, details: details, pantry: pantry.state)
+                              }, applyMealAlternative: { name, choice, slot in
+                                  applyMealAlternative(choice, replacing: name, slot: slot, plan: day)
+                              }, restoreMeal: { slot in
+                                  pantry.customize(nil, slot: slot, on: day.day)
+                              }, recordLateSnack: { snack in
+                                  pantry.recordLateSnack(snack, on: day.day)
+                              }, undoLateSnack: {
+                                  pantry.undoLateSnack(on: day.day)
+                              })
+                .id(day.day)
+            }
+            .toolbar {
+                if compact {
+                    ToolbarItem(placement: .navigation) {
+                        Button { showsCompactCalendar.toggle() } label: {
+                            Label("日历", systemImage: "calendar")
+                        }
+                        .help("选择日期或标记出门和休息")
+                        .popover(isPresented: $showsCompactCalendar) {
+                            calendarSidebar(week)
+                                .frame(height: min(geometry.size.height, 630))
+                        }
+                    }
+                }
+            }
+            .onChange(of: compact) { _, isCompact in
+                if !isCompact { showsCompactCalendar = false }
+            }
         }
         .background(Theme.canvas)
         .background {
@@ -192,8 +208,24 @@ private struct PlannerView: View {
     }
 
     private func select(_ day: PlanDay) {
+        showsCompactCalendar = false
         selection = day
         month = day.monthStart
+    }
+
+    private func calendarSidebar(_ week: [DayPlan]) -> some View {
+        PlannerSidebar(month: $month, today: today, selection: selection,
+                       awayDays: store.awayDays, sickDays: store.sickDays, week: week,
+                       select: select, openDateRange: {
+                           showsCompactCalendar = false
+                           showsDateRange = true
+                       },
+                       isAway: Binding(get: { store.awayDays.contains(selection) }, set: { enabled in
+                           runtime.setCalendarMark(.away, enabled: enabled, from: selection, through: selection)
+                       }),
+                       isSick: Binding(get: { store.sickDays.contains(selection) }, set: { enabled in
+                           runtime.setCalendarMark(.sick, enabled: enabled, from: selection, through: selection)
+                       }))
     }
 
     private func applyMealAlternative(_ choice: MealAlternative, replacing name: String, slot: MealSlot,

@@ -69,6 +69,11 @@ struct Meal: Codable, Equatable {
 
     var usesRuofan: Bool { foods.contains { $0.name == RuofanShake.name } }
     var usesStock: Bool { foods.contains { $0.pantryID != nil } }
+    var measuredNutrition: FoodNutrition? {
+        guard !foods.isEmpty, foods.allSatisfy({ $0.grams != nil && FoodCatalog.food(named: $0.name) != nil })
+        else { return nil }
+        return PantryPlanner.nutrition(of: foods)
+    }
 }
 
 enum MealSlot: String, Codable, CaseIterable, Identifiable {

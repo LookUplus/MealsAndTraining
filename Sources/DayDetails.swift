@@ -43,7 +43,7 @@ struct DayDetails {
         let snackInventory = !plan.isAway && plan.day == today ? pantry.availableItems(on: plan.day) : []
         lateSnack = plan.day <= today ? LateSnackPlan(menu: menu, reference: referenceMeals, coffee: coffee,
                                                       recorded: pantry.lateSnack(on: plan.day), inventory: snackInventory,
-                                                      proteinGoal: proteinGoal) : nil
+                                                      proteinGoal: proteinGoal, calorieGoal: mealTargets?.calories) : nil
         newStockStartsTomorrow = pantry.newStockStartsTomorrow(on: today)
         deferredStockCount = pantry.items.filter { $0.deferral(on: today) != nil }.count
     }
@@ -78,8 +78,10 @@ struct DayDetails {
         return nil
     }
 
-    var mealEstimate: FoodNutrition {
-        PantryPlanner.nutrition(of: menu.meals.first.foods + menu.meals.second.foods)
+    var mealEstimate: FoodNutrition? {
+        guard let first = menu.meals.first.measuredNutrition,
+              let second = menu.meals.second.measuredNutrition else { return nil }
+        return FoodNutrition(first.energy + second.energy, first.protein + second.protein)
     }
 
     var measurementGuide: String {

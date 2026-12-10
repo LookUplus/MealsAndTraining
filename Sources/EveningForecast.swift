@@ -5,12 +5,29 @@ enum WorkoutSchedule {
     static let endHour = 20
     static let hours = "19:00–20:00"
     static let reminderTime = "18:45"
+    static let reminderLead: TimeInterval = 15 * 60
 
     static func interval(on day: PlanDay, calendar: Calendar = PlanDay.calendar) -> DateInterval? {
         let date = DateComponents(year: day.year, month: day.month, day: day.day, hour: startHour)
         guard let start = calendar.date(from: date),
               let end = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: start) else { return nil }
         return DateInterval(start: start, end: end)
+    }
+}
+
+/// Only a deliberately selected city has a persistent forecast. Device coordinates stay in memory.
+struct SavedCityForecast: Codable {
+    let cityID: String
+    let timeZoneID: String
+    let updatedAt: Date
+    let evenings: [String: EveningForecast]
+
+    static func isFresh(_ date: Date, at now: Date) -> Bool {
+        (0..<(6 * 60 * 60)).contains(now.timeIntervalSince(date))
+    }
+
+    func applies(to place: ForecastPlace?, timeZone: TimeZone, at now: Date) -> Bool {
+        place?.id == cityID && timeZone.identifier == timeZoneID && Self.isFresh(updatedAt, at: now)
     }
 }
 

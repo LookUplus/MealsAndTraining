@@ -12,6 +12,7 @@ struct PantryEditor: View {
     @State private var chosenWeight: FoodWeight?
     @State private var showsResults = true
     @State private var highlightedName: String?
+    @State private var saveProblem: String?
 
     private enum EntryField { case name, grams }
 
@@ -45,7 +46,7 @@ struct PantryEditor: View {
                         .font(.system(size: 23, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text("搜到食材后选一下，克数可留空。")
+                    Text("同名食材会累加新增克数。要修改剩余总量，点清单里的编辑。")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
                 }
@@ -150,9 +151,9 @@ struct PantryEditor: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    fieldLabel("剩余克数")
+                    fieldLabel(editedID == nil ? "新增克数" : "剩余总克数")
                     TextField("可留空", text: $quantity)
-                        .accessibilityLabel("剩余克数")
+                        .accessibilityLabel(editedID == nil ? "新增克数" : "剩余总克数")
                         .focused($focus, equals: .grams)
                 }
                 .frame(width: 102)
@@ -181,7 +182,11 @@ struct PantryEditor: View {
                 .frame(maxWidth: 305, alignment: .leading)
             }
 
-            if !validGrams {
+            if let saveProblem {
+                Text(saveProblem)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.accentInk)
+            } else if !validGrams {
                 Text("请输入大于或等于 0 的整数克数。")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.accentInk)
@@ -189,6 +194,9 @@ struct PantryEditor: View {
                 assessmentNote(assessment)
             }
         }
+        .onChange(of: name) { saveProblem = nil }
+        .onChange(of: quantity) { saveProblem = nil }
+        .onChange(of: chosenWeight) { saveProblem = nil }
         .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
@@ -379,13 +387,19 @@ struct PantryEditor: View {
         if case .suitable(let food, let suggested) = assessment, food.raw != nil {
             weight = chosenWeight ?? suggested
         }
-        store.saveItem(name: name, grams: grams, weight: weight, editing: editedID)
+        guard store.saveItem(name: name, grams: grams, weight: weight, editing: editedID) else {
+            saveProblem = editedID == nil
+                ? "无法累加这笔库存。请确认新旧两笔都有明确克数，或编辑清单中的食材并填写剩余总量。"
+                : "无法保存。请检查清单中是否已有同名、同称重方式的食材。"
+            return
+        }
         reset()
         showsResults = false
         focus = .name
     }
 
     private func reset() {
+        saveProblem = nil
         editedID = nil
         name = ""
         quantity = ""

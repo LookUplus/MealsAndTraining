@@ -15,7 +15,7 @@ struct DayDetailView: View {
     let recordLateSnack: (LateSnack) -> Void
     let undoLateSnack: () -> Void
 
-    private enum Section { case lateSnack }
+    private enum Section { case meals, lateSnack }
     @State private var swapMeal: MealSlot?
 
     private var plan: DayPlan { details.plan }
@@ -26,7 +26,7 @@ struct DayDetailView: View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    header
+                    header(scroll: scroll)
 
                     WorkoutCard(plan: plan, setWeather: setWeather)
 
@@ -35,11 +35,7 @@ struct DayDetailView: View {
                     if !plan.isAway { ruofanToggle }
 
                     VStack(alignment: .leading, spacing: 11) {
-                        mealHeading {
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
-                                scroll.scrollTo(Section.lateSnack, anchor: .center)
-                            }
-                        }
+                        mealHeading
                         if !plan.isAway && plan.day >= details.today { mealNutrition }
                         if let note = details.stockNote { stockNote(note) }
                         ViewThatFits(in: .horizontal) {
@@ -47,6 +43,7 @@ struct DayDetailView: View {
                             VStack(spacing: 14) { meals }
                         }
                     }
+                    .id(Section.meals)
 
                     if let snack = details.lateSnack {
                         LateSnackCard(plan: snack, record: recordLateSnack, undo: undoLateSnack)
@@ -74,7 +71,7 @@ struct DayDetailView: View {
         }
     }
 
-    private func mealHeading(showSnack: @escaping () -> Void) -> some View {
+    private var mealHeading: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("两餐记录")
@@ -99,13 +96,6 @@ struct DayDetailView: View {
                 }
             }
             Spacer(minLength: 0)
-            if details.lateSnack != nil {
-                Button(action: showSnack) {
-                    Label("\(LateSnackPlan.timeLabel) 加餐", systemImage: "moon.stars")
-                }
-                .plannerButton()
-                .help("跳到当天的晚间加餐")
-            }
         }
         .padding(.horizontal, 2)
     }
@@ -126,14 +116,19 @@ struct DayDetailView: View {
     @ViewBuilder
     private var mealNutrition: some View {
         if let targets = details.mealTargets {
-            let estimate = details.mealEstimate
             VStack(alignment: .leading, spacing: 4) {
                 Text(targets.summary)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.ink)
-                Text("这两餐约 \(estimate.roundedCalories) 大卡 · 蛋白质约 \(estimate.roundedProtein) 克")
-                    .font(.caption)
-                    .foregroundStyle(Theme.muted)
+                if let estimate = details.mealEstimate {
+                    Text("这两餐约 \(estimate.roundedCalories) 大卡 · 蛋白质约 \(estimate.roundedProtein) 克")
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                } else {
+                    Text("有餐食按份数记录，两餐总量暂时无法估算。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                }
             }
         } else {
             Text("当前为示例份量。可在「饮食目标」中启用个性化排餐。")
@@ -142,25 +137,45 @@ struct DayDetailView: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .lastTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(isToday ? "今天 · \(plan.day.weekdayTitle)" : plan.day.weekdayTitle)
-                    .foregroundStyle(Theme.muted)
-                    .font(.system(size: 14, weight: .medium))
-                Text(plan.day.dateTitle)
-                    .font(.system(size: 43, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
+    private func header(scroll: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .lastTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(isToday ? "今天 · \(plan.day.weekdayTitle)" : plan.day.weekdayTitle)
+                        .foregroundStyle(Theme.muted)
+                        .font(.system(size: 14, weight: .medium))
+                    Text(plan.day.year == details.today.year ? plan.day.dateTitle : "\(plan.day.year)年\(plan.day.dateTitle)")
+                        .font(.system(size: 43, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Spacer(minLength: 12)
+                Label(plan.isAway ? "出门在外" : "在家", systemImage: plan.isAway ? "suitcase.rolling" : "house")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(plan.isAway ? Theme.accentInk : Theme.muted)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(plan.isAway ? Theme.accentWash : Theme.neutralWash, in: Capsule())
             }
-            Spacer(minLength: 12)
-            Label(plan.isAway ? "出门在外" : "在家", systemImage: plan.isAway ? "suitcase.rolling" : "house")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(plan.isAway ? Theme.accentInk : Theme.muted)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(plan.isAway ? Theme.accentWash : Theme.neutralWash, in: Capsule())
+            HStack(spacing: 10) {
+                jumpButton("查看两餐", icon: "fork.knife", target: .meals, scroll: scroll)
+                if details.lateSnack != nil {
+                    jumpButton("\(LateSnackPlan.timeLabel) 加餐", icon: "moon.stars", target: .lateSnack, scroll: scroll)
+                }
+            }
         }
+    }
+
+    private func jumpButton(_ title: String, icon: String, target: Section, scroll: ScrollViewProxy) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                scroll.scrollTo(target, anchor: .top)
+            }
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .plannerButton()
+        .controlSize(.small)
     }
 
     private func stockNote(_ note: String) -> some View {
@@ -437,6 +452,12 @@ private struct MealCard: View {
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
 
+            if let estimate = meal.measuredNutrition {
+                Text("约 \(estimate.roundedCalories) 大卡 · 蛋白质 \(estimate.roundedProtein) 克")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.muted)
+            }
+
             VStack(spacing: 0) {
                 ForEach(meal.foods) { food in
                     Rectangle().fill(Theme.line).frame(height: 1)
@@ -504,7 +525,7 @@ private struct MealCard: View {
             }
         }
         .padding(18)
-        .frame(minWidth: 246, maxWidth: .infinity, minHeight: isAway ? 250 : 336, alignment: .topLeading)
+        .frame(minWidth: 300, maxWidth: .infinity, minHeight: isAway ? 250 : 336, alignment: .topLeading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16)

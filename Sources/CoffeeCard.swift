@@ -6,6 +6,7 @@ struct CoffeeCard: View {
     let day: PlanDay
     let today: PlanDay
     let isAway: Bool
+    let hasRecordedMeal: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -34,14 +35,15 @@ struct CoffeeCard: View {
 
                 if let serving = plan.serving {
                     let canSaveDefault = store.preferences.usual != serving
-                    let canReset = day >= today && store.preferences.usual != nil && store.preferences.byDate[day.key] != nil
+                    let canReset = day >= today && (!hasRecordedMeal || canSaveDefault) &&
+                        store.preferences.usual != nil && store.preferences.byDate[day.key] != nil
                     if canSaveDefault || canReset {
                         Menu {
                             if canSaveDefault {
                                 Button("设为每日默认") { store.setUsual(serving) }
                             }
                             if canReset {
-                                Button("使用每日默认") { store.useUsual(on: day) }
+                                Button("使用每日默认") { store.useUsual(on: day, withRecordedMeal: hasRecordedMeal) }
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")

@@ -59,16 +59,7 @@ struct LANAccessView: View {
 
     private func sharingLink(_ url: URL) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            if let code = Self.qrCode(for: url) {
-                Image(nsImage: code)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 160, height: 160)
-                    .padding(20)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 9))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("局域网链接二维码")
-            }
+            SharingQRCode(url: url).equatable()
 
             Text(url.absoluteString)
                 .font(.caption.monospaced())
@@ -90,6 +81,23 @@ struct LANAccessView: View {
             }
         }
     }
+}
+
+private struct SharingQRCode: View, Equatable {
+    let url: URL
+
+    var body: some View {
+        if let code = Self.qrCode(for: url) {
+            Image(nsImage: code)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: code.size.width * 5, height: code.size.height * 5)
+                .padding(20)
+                .background(.white, in: RoundedRectangle(cornerRadius: 9))
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("局域网链接二维码")
+        }
+    }
 
     private static let imageContext = CIContext()
 
@@ -99,6 +107,6 @@ struct LANAccessView: View {
         filter.correctionLevel = "M"
         guard let result = filter.outputImage,
               let image = imageContext.createCGImage(result, from: result.extent) else { return nil }
-        return NSImage(cgImage: image, size: .zero)
+        return NSImage(cgImage: image, size: result.extent.size)
     }
 }

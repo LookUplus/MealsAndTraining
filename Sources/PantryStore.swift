@@ -16,9 +16,9 @@ final class PantryStore {
         }
     }
 
-    func saveItem(name: String, grams: Int?, weight: FoodWeight, editing id: UUID?) {
+    func saveItem(name: String, grams: Int?, weight: FoodWeight, editing id: UUID?) -> Bool {
         var updated = state
-        if updated.saveItem(name: name, grams: grams, weight: weight, editing: id, on: .today) { save(updated) }
+        return updated.saveItem(name: name, grams: grams, weight: weight, editing: id, on: .today) && save(updated)
     }
 
     func markUsedUp(_ id: UUID) {
@@ -37,9 +37,10 @@ final class PantryStore {
         save(updated)
     }
 
-    func confirm(_ meal: Meal, slot: MealSlot, day: PlanDay) {
+    func confirm(_ meal: Meal, slot: MealSlot, day: PlanDay) -> Bool {
+        guard day == .today else { return false }
         var updated = state
-        if updated.confirm(meal, slot: slot, day: day) { save(updated) }
+        return updated.confirm(meal, slot: slot, day: day) && save(updated)
     }
 
     func undo(slot: MealSlot, day: PlanDay) {
