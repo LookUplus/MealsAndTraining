@@ -41,7 +41,7 @@ enum NutritionGoal: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct MealTargets: Equatable {
+struct MealTargets: Equatable, Codable {
     static let caloriesRange = 1500...2800
     let calories: Int
     let proteinGrams: Int

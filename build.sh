@@ -19,7 +19,7 @@ swift_options=(-sdk "$sdk_path" -swift-version 6 -module-cache-path "$build_dir/
 "$swiftc_path" "${swift_options[@]}" -target "$host_target" \
     "$sources/PlanDay.swift" "$sources/Meals.swift" "$sources/TrainingPlan.swift" \
     "$sources/EveningForecast.swift" "$sources/ForecastStore.swift" "$sources/WorkoutReminder.swift" \
-    "$sources/FoodCatalog.swift" "$sources/PantryPlan.swift" "$sources/CoffeePlan.swift" "$sources/CoffeeStore.swift" \
+    "$sources/FoodCatalog.swift" "$sources/PantryPlan.swift" "$sources/PantryStore.swift" "$sources/CoffeePlan.swift" "$sources/CoffeeStore.swift" \
     "$sources/DayDetails.swift" "$sources/LateSnack.swift" "$sources/LANHTTP.swift" "$sources/LANPage.swift" \
     "$sources/CalendarStore.swift" "$sources/MealAlternatives.swift" \
     "$sources/NutritionProfile.swift" "$sources/PersonalMealPlan.swift" "$sources/NutritionProfileStore.swift" \

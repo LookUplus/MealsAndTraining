@@ -19,6 +19,7 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var devicePlace: ForecastPlace?
     @ObservationIgnored private var lastLocationAttempt: Date?
     @ObservationIgnored private var fetchedZone: String?
+    @ObservationIgnored private var receivedAtByDay: [String: Date] = [:]
     @ObservationIgnored private var lastForecastAttempt: Date?
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var fetchID = UUID()
@@ -39,8 +40,10 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
             if let cache = try? JSONDecoder().decode(SavedCityForecast.self, from: data),
                cache.applies(to: city, timeZone: PlanDay.calendar.timeZone, at: Date()) {
                 forecasts = cache.evenings
+                receivedAtByDay = cache.receivedAtByDay ?? cache.evenings.mapValues { _ in cache.updatedAt }
                 updatedAt = cache.updatedAt
                 fetchedZone = cache.timeZoneID
+                discardExpired(at: Date())
             } else {
                 defaults.removeObject(forKey: Self.cacheKey)
             }
@@ -100,9 +103,7 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         let calendar = PlanDay.calendar
         let zone = calendar.timeZone.identifier
         if let fetchedZone, fetchedZone != zone { resetForecast() }
-        if let updatedAt, !SavedCityForecast.isFresh(updatedAt, at: now) {
-            resetForecast()
-        }
+        discardExpired(at: now)
 
         authorization = location.authorizationStatus
         if city == nil {
@@ -125,7 +126,7 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
             now >= $0.start.addingTimeInterval(-40 * 60) && now < $0.start
         } ?? false
         let interval: TimeInterval = approachingTraining || problem != nil ? 5 * 60 : 30 * 60
-        guard force || lastForecastAttempt.map({ now.timeIntervalSince($0) >= interval }) != false else { return }
+        guard force || lastForecastAttempt.map({ now < $0 || now.timeIntervalSince($0) >= interval }) != false else { return }
         lastForecastAttempt = now
         fetchedZone = zone
         isUpdating = true
@@ -137,12 +138,20 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
             do {
                 let forecast = try await loadForecast(place, PlanDay(now), calendar)
                 guard let self, self.fetchID == request else { return }
-                self.forecasts = forecast
                 let updatedAt = Date()
+                self.discardExpired(at: updatedAt)
+                self.forecasts.merge(forecast) { _, fresh in fresh }
+                self.receivedAtByDay.merge(forecast.mapValues { _ in updatedAt }) { _, fresh in fresh }
                 self.updatedAt = updatedAt
+                let tonight = PlanDay(updatedAt).key
+                if forecast[tonight] == nil {
+                    self.problem = self.forecasts[tonight] == nil
+                        ? "今晚的预报待补全，App 会自动重试。"
+                        : "新预报缺少今晚的数据，暂用之前的晚间预报。"
+                }
                 if self.city == place {
                     let cache = SavedCityForecast(cityID: place.id, timeZoneID: zone, updatedAt: updatedAt,
-                                                  evenings: forecast)
+                                                  evenings: self.forecasts, receivedAtByDay: self.receivedAtByDay)
                     if let data = try? JSONEncoder().encode(cache) {
                         self.defaults.set(data, forKey: Self.cacheKey)
                     }
@@ -164,6 +173,22 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         isUpdating = false
     }
 
+    private func discardExpired(at now: Date) {
+        let today = PlanDay(now).key
+        let expired = forecasts.keys.filter { key in
+            guard key >= today, let received = receivedAtByDay[key] else { return true }
+            return !SavedCityForecast.isFresh(received, at: now)
+        }
+        guard !expired.isEmpty else { return }
+        for key in expired {
+            forecasts.removeValue(forKey: key)
+            receivedAtByDay.removeValue(forKey: key)
+        }
+        updatedAt = receivedAtByDay.values.max()
+        if forecasts.isEmpty { defaults.removeObject(forKey: Self.cacheKey) }
+        onChange?()
+    }
+
     private func requestLocation(at time: Date) {
         lastLocationAttempt = time
         isLocating = true
@@ -175,6 +200,7 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         fetchTask?.cancel()
         completeRequest()
         forecasts = [:]
+        receivedAtByDay = [:]
         updatedAt = nil
         lastForecastAttempt = nil
         fetchedZone = nil

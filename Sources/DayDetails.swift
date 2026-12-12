@@ -1,6 +1,8 @@
 import Foundation
 
 struct DayDetails {
+    private static let inventoryForecastDays = 14
+    private let beyondInventoryForecast: Bool
     let plan: DayPlan
     let today: PlanDay
     let menu: PantryMenu
@@ -11,6 +13,7 @@ struct DayDetails {
     let newStockStartsTomorrow: Bool
     let deferredStockCount: Int
     let lateSnack: LateSnackPlan?
+    let snackBudget: SnackBudget
 
     init(plan: DayPlan, today: PlanDay, pantry: PantryState, coffee preferences: CoffeePreferences,
          awayDays: Set<PlanDay> = [], ruofanByDate: [String: Bool] = [:], personalMeals: PersonalMealPlan? = nil) {
@@ -20,12 +23,19 @@ struct DayDetails {
         let personal = plan.day >= today ? personalMeals : nil
         let homeOptions = personal?.menus(on: plan.day)
         let mealTargets = plan.isAway ? nil : personal?.targets
-        self.mealTargets = mealTargets
         let proteinGoal = mealTargets.map { Double($0.proteinGrams) } ?? PantryPlanner.proteinReference
         self.proteinGoal = proteinGoal
-        let projected = plan.isAway ? pantry : Self.projectedPantry(pantry, before: plan.day, from: today,
-                                                                     awayDays: awayDays, coffee: preferences,
-                                                                     ruofanByDate: ruofanByDate, personalMeals: personal)
+        var projected = pantry
+        if plan.day > today.addingDays(Self.inventoryForecastDays) {
+            beyondInventoryForecast = !plan.isAway && pantry.items.contains(where: \.canBePlanned)
+            projected.items.removeAll()
+        } else {
+            beyondInventoryForecast = false
+            if !plan.isAway && plan.day > today {
+                projected = Self.projectedPantry(pantry, before: plan.day, from: today, awayDays: awayDays,
+                                                 coffee: preferences, ruofanByDate: ruofanByDate, personalMeals: personal)
+            }
+        }
         let defaults = plan.isAway ? plan.meals : (homeOptions?.regular ?? plan.meals)
         let menu = projected.menu(for: defaults, on: plan.day, today: today, isAway: plan.isAway,
                                   reservingMilk: serving?.requiredMilk ?? 0, ruofanChoice: ruofanByDate[plan.day.key],
@@ -40,10 +50,13 @@ struct DayDetails {
         let reference = homeOptions?.regular ?? (plan.isAway ? DailyMeals.atHome(on: plan.day) : plan.meals)
         let referenceMeals = menu.meals.first.usesRuofan ? (homeOptions?.ruofan ?? reference.usingRuofan()) : reference
         self.referenceMeals = referenceMeals
+        let snackBudget = menu.recordedSnackBudget ?? SnackBudget(reference: referenceMeals, targets: mealTargets)
+        self.snackBudget = snackBudget
+        self.mealTargets = snackBudget.targets
         let snackInventory = !plan.isAway && plan.day == today ? pantry.availableItems(on: plan.day) : []
-        lateSnack = plan.day <= today ? LateSnackPlan(menu: menu, reference: referenceMeals, coffee: coffee,
+        lateSnack = plan.day <= today ? LateSnackPlan(menu: menu, budget: snackBudget, coffee: coffee,
                                                       recorded: pantry.lateSnack(on: plan.day), inventory: snackInventory,
-                                                      proteinGoal: proteinGoal, calorieGoal: mealTargets?.calories) : nil
+                                                      isPast: plan.day < today) : nil
         newStockStartsTomorrow = pantry.newStockStartsTomorrow(on: today)
         deferredStockCount = pantry.items.filter { $0.deferral(on: today) != nil }.count
     }
@@ -53,9 +66,7 @@ struct DayDetails {
                                         ruofanByDate: [String: Bool], personalMeals: PersonalMealPlan?) -> PantryState {
         var projected = pantry
         var date = today
-        // Forecast over the next two weeks so a far-future calendar lookup stays responsive.
-        let end = min(day, today.addingDays(14))
-        while date < end && projected.items.contains(where: { ($0.grams ?? 0) > 0 }) {
+        while date < day && projected.items.contains(where: { ($0.grams ?? 0) > 0 }) {
             if !awayDays.contains(date) {
                 let serving = coffee.serving(on: date, today: today)
                 let options = personalMeals?.menus(on: date)
@@ -87,6 +98,7 @@ struct DayDetails {
     var measurementGuide: String {
         if plan.isAway { return "外食可以用餐盘估份量。蔬菜约半盘，鱼肉蛋豆和主食各约四分之一。" }
         var guide = "肉、鱼、土豆和西兰花默认称熟重，另有标注时按标注称。鸡蛋去壳，燕麦称干重。"
+        if beyondInventoryForecast { guide += " 库存预估覆盖未来 \(Self.inventoryForecastDays) 天，更远日期显示基础餐单。" }
         if plan.day > today && menu.usesStock { guide += " 份量按餐单顺延预估，确认用量后才会扣库存。" }
         return guide
     }

@@ -37,10 +37,12 @@ final class PantryStore {
         save(updated)
     }
 
-    func confirm(_ meal: Meal, slot: MealSlot, day: PlanDay) -> Bool {
+    func confirm(_ slot: MealSlot, in details: DayDetails) -> Bool {
+        let day = details.plan.day
         guard day == .today else { return false }
         var updated = state
-        return updated.confirm(meal, slot: slot, day: day) && save(updated)
+        let budget = details.menu.confirmed.count == 1 ? details.snackBudget : nil
+        return updated.confirm(details.menu.meals[slot], slot: slot, day: day, snackBudget: budget) && save(updated)
     }
 
     func undo(slot: MealSlot, day: PlanDay) {

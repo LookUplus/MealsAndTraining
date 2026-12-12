@@ -36,7 +36,7 @@ struct DayDetailView: View {
 
                     VStack(alignment: .leading, spacing: 11) {
                         mealHeading
-                        if !plan.isAway && plan.day >= details.today { mealNutrition }
+                        if details.mealTargets != nil || (!plan.isAway && plan.day >= details.today) { mealNutrition }
                         if let note = details.stockNote { stockNote(note) }
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .top, spacing: 14) { meals }
@@ -120,6 +120,11 @@ struct DayDetailView: View {
                 Text(targets.summary)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.ink)
+                if menu.recordedSnackBudget != nil {
+                    Text("两餐均已确认，加餐沿用这一天的饮食目标。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                }
                 if let estimate = details.mealEstimate {
                     Text("这两餐约 \(estimate.roundedCalories) 大卡 · 蛋白质约 \(estimate.roundedProtein) 克")
                         .font(.caption)
@@ -131,7 +136,8 @@ struct DayDetailView: View {
                 }
             }
         } else {
-            Text("当前为示例份量。可在「饮食目标」中启用个性化排餐。")
+            Text(menu.confirmed.count == MealSlot.allCases.count
+                 ? "当天两餐按示例份量记录。" : "当前为示例份量。可在「饮食目标」中启用个性化排餐。")
                 .font(.caption)
                 .foregroundStyle(Theme.muted)
         }

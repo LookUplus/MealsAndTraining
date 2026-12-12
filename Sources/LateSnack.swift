@@ -27,6 +27,19 @@ struct LateSnack: Codable, Equatable, Identifiable {
     }
 }
 
+struct SnackBudget: Codable, Equatable {
+    let targets: MealTargets?
+    let referenceEnergy: Double
+    let minimumProtein: Double
+
+    init(reference: DailyMeals, targets: MealTargets?) {
+        let nutrition = PantryPlanner.nutrition(of: reference.first.foods + reference.second.foods)
+        self.targets = targets
+        referenceEnergy = nutrition.energy
+        minimumProtein = min(nutrition.protein, targets.map { Double($0.proteinGrams) } ?? PantryPlanner.proteinReference)
+    }
+}
+
 struct LateSnackPlan {
     static let timeLabel = "23:30"
 
@@ -50,15 +63,15 @@ struct LateSnackPlan {
         return "计入这份加餐后，合计约 \(Int((intake.energy + recorded.nutrition.energy).rounded())) 大卡。"
     }
 
-    init(menu: PantryMenu, reference: DailyMeals, coffee: CoffeePlan, recorded: LateSnack?,
-         inventory: [PantryItem] = [], proteinGoal: Double = PantryPlanner.proteinReference, calorieGoal: Int? = nil) {
+    init(menu: PantryMenu, budget: SnackBudget, coffee: CoffeePlan, recorded: LateSnack?,
+         inventory: [PantryItem] = [], isPast: Bool = false) {
         confirmedCount = menu.confirmed.count
         self.recorded = recorded
         includesCoffee = coffee.serving.map { $0.choice != .skip } ?? false
         guard menu.confirmed.count == MealSlot.allCases.count else {
             intake = nil
             choices = []
-            message = "两餐都确认吃完后，会按当天记录给加餐建议。"
+            message = isPast ? "当天共确认了 \(confirmedCount) 餐，记录不足以估算加餐。" : "两餐都确认吃完后，会按当天记录给加餐建议。"
             return
         }
 
@@ -75,18 +88,17 @@ struct LateSnackPlan {
         let extraMilk = FoodPortion(FoodCatalog.standardMilk.name, grams: coffee.extraMilk)
         let consumed = PantryPlanner.nutrition(of: eaten + [extraMilk])
         intake = consumed
-        let base = PantryPlanner.nutrition(of: reference.first.foods + reference.second.foods)
 
         let recipes: [LateSnack]
         let maximumEnergy: Double
-        let needsProtein = consumed.protein < min(proteinGoal, base.protein)
+        let needsProtein = consumed.protein < budget.minimumProtein
         var needsFruit = false
         let advice: String
         if needsProtein {
             recipes = [Self.proteinYogurt, Self.eggAndSoyMilk]
             maximumEnergy = 160
             advice = "按已确认的份量估算，蛋白质低于原餐单参考。还饿的话，可以优先选一份带蛋白质的。"
-        } else if consumed.energy > base.energy + PantryPlanner.energyTolerance {
+        } else if consumed.energy > budget.referenceEnergy + PantryPlanner.energyTolerance {
             recipes = [Self.eggAndCucumber, Self.apple]
             maximumEnergy = 100
             advice = "已记录的摄入高于原餐单估算。还饿的话，可以先选一小份。"
@@ -104,7 +116,7 @@ struct LateSnackPlan {
             maximumEnergy = 150
             advice = "两餐的蛋白质已达到原餐单参考。还饿的话，下面挑一小份就好。"
         }
-        let remaining = calorieGoal.map { max(0, Double($0) - consumed.energy) }
+        let remaining = budget.targets.map { max(0, Double($0.calories) - consumed.energy) }
         let limit = min(maximumEnergy, remaining ?? maximumEnergy)
         let options = Self.prioritizingStock(in: recipes, from: inventory, maximumEnergy: limit,
                                              minimumProtein: needsProtein ? 12 : 0, includesFruit: needsFruit)
@@ -113,7 +125,7 @@ struct LateSnackPlan {
             choices = Self.prioritizingStock(in: [Self.cucumber, Self.tomato], from: inventory, maximumEnergy: limit)
             if choices.isEmpty {
                 let source = includesCoffee ? "两餐及咖啡" : "两餐"
-                message = "按\(source)估算，今天已接近或达到个人能量目标，未安排额外加餐。"
+                message = "按\(source)估算，当天已接近或达到个人能量目标，未安排额外加餐。"
             } else {
                 message = "距离个人能量目标约有 \(available) 大卡，还饿的话可以选一小份。"
             }

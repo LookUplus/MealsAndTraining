@@ -75,6 +75,7 @@ struct PantryMenu {
     let meals: DailyMeals
     let confirmed: Set<MealSlot>
     var customized: Set<MealSlot> = []
+    var recordedSnackBudget: SnackBudget?
 
     var usesStock: Bool {
         MealSlot.allCases.contains { meals[$0].usesStock }
@@ -94,6 +95,7 @@ struct PantryState: Codable {
         let slot: MealSlot
         let meal: Meal
         let deductions: [Deduction]
+        let snackBudget: SnackBudget?
     }
 
     struct Deduction: Codable {
@@ -102,8 +104,9 @@ struct PantryState: Codable {
     }
 
     func newStockStartsTomorrow(on day: PlanDay) -> Bool {
-        markedUsedDay == day.key || lateSnack(on: day)?.usesStock == true
-            || records.contains { $0.day == day.key && $0.meal.usesStock }
+        let key = day.key
+        return markedUsedDay == key || lateSnacks?[key]?.usesStock == true
+            || records.contains { $0.day == key && $0.meal.usesStock }
     }
 
     func lateSnack(on day: PlanDay) -> LateSnack? { lateSnacks?[day.key] }
@@ -114,15 +117,17 @@ struct PantryState: Codable {
     }
 
     private func consumedStockIDs(on day: PlanDay) -> Set<UUID> {
-        let mealFoods = records.filter { $0.day == day.key }.flatMap(\.meal.foods)
+        let key = day.key
+        let mealFoods = records.filter { $0.day == key }.flatMap(\.meal.foods)
         let snackFoods = lateSnack(on: day)?.foods ?? []
         return Set((mealFoods + snackFoods).compactMap(\.pantryID))
     }
 
     @discardableResult
     mutating func recordLateSnack(_ snack: LateSnack, on day: PlanDay) -> Bool {
+        let key = day.key
         guard !snack.foods.isEmpty, lateSnack(on: day) == nil,
-              records.filter({ $0.day == day.key }).count == MealSlot.allCases.count,
+              records.filter({ $0.day == key }).count == MealSlot.allCases.count,
               let use = deducting(snack.foods, on: day) else { return false }
         items = use.items
         var snacks = lateSnacks ?? [:]
@@ -185,6 +190,7 @@ struct PantryState: Codable {
         let pending = previous?.deferral(on: today)
         let defersNewStock = newStockStartsTomorrow(on: today)
         guard pending != nil || defersNewStock else { return nil }
+        if let pending, pending.grams == nil { return pending }
 
         let start = pending?.fromDay ?? today.addingDays(1).key
         let fromUnweighed = previous.map { item in
@@ -215,8 +221,9 @@ struct PantryState: Codable {
     @discardableResult
     mutating func setDeferred(_ deferred: Bool, for id: UUID, on today: PlanDay) -> Bool {
         guard let index = items.firstIndex(where: { $0.id == id && $0.canBePlanned }) else { return false }
+        // A manual hold covers the entire item, including portions restored by undo.
         items[index].deferredStock = deferred
-            ? PantryItem.DeferredStock(fromDay: today.addingDays(1).key, grams: items[index].grams)
+            ? PantryItem.DeferredStock(fromDay: today.addingDays(1).key, grams: nil)
             : nil
         return true
     }
@@ -224,12 +231,14 @@ struct PantryState: Codable {
     func menu(for defaults: DailyMeals, on day: PlanDay, today: PlanDay, isAway: Bool,
               reservingMilk: Int = 0, ruofanChoice: Bool? = nil, ruofanMeals: DailyMeals? = nil,
               targets: MealTargets? = nil) -> PantryMenu {
-        let served = records.filter { $0.day == day.key }
+        let key = day.key
+        let served = records.filter { $0.day == key }
         let confirmed = Dictionary(uniqueKeysWithValues: served.map { ($0.slot, $0.meal) })
+        let budget = confirmed.count == MealSlot.allCases.count ? served.last?.snackBudget : nil
         if isAway {
             return PantryMenu(meals: DailyMeals(first: confirmed[.first] ?? defaults.first,
                                                second: confirmed[.second] ?? defaults.second),
-                              confirmed: Set(confirmed.keys))
+                              confirmed: Set(confirmed.keys), recordedSnackBudget: budget)
         }
         let remaining = day < today ? [] : availableItems(on: day)
         let customized = (mealOverrides?[day.key] ?? [:]).filter { confirmed[$0.key] == nil }
@@ -239,11 +248,12 @@ struct PantryState: Codable {
 
         return PantryMenu(meals: PantryPlanner.meals(planned, remaining: remaining, confirmed: confirmed,
                                                      reservingMilk: reservingMilk, customized: customized, targets: targets),
-                          confirmed: Set(confirmed.keys), customized: Set(customized.keys))
+                              confirmed: Set(confirmed.keys), customized: Set(customized.keys), recordedSnackBudget: budget)
     }
 
     mutating func customize(_ meal: Meal?, slot: MealSlot, on day: PlanDay) -> Bool {
-        guard !records.contains(where: { $0.day == day.key && $0.slot == slot }) else { return false }
+        let key = day.key
+        guard !records.contains(where: { $0.day == key && $0.slot == slot }) else { return false }
         var overrides = mealOverrides ?? [:]
         var edited = overrides[day.key] ?? [:]
         if let meal {
@@ -258,12 +268,13 @@ struct PantryState: Codable {
     }
 
     @discardableResult
-    mutating func confirm(_ meal: Meal, slot: MealSlot, day: PlanDay) -> Bool {
+    mutating func confirm(_ meal: Meal, slot: MealSlot, day: PlanDay, snackBudget: SnackBudget? = nil) -> Bool {
+        let key = day.key
         guard !meal.foods.isEmpty,
-              !records.contains(where: { $0.day == day.key && $0.slot == slot }),
+              !records.contains(where: { $0.day == key && $0.slot == slot }),
               let use = deducting(meal.foods, on: day) else { return false }
         items = use.items
-        records.append(MealRecord(day: day.key, slot: slot, meal: meal, deductions: use.deductions))
+        records.append(MealRecord(day: key, slot: slot, meal: meal, deductions: use.deductions, snackBudget: snackBudget))
         return true
     }
 
@@ -295,7 +306,8 @@ struct PantryState: Codable {
     }
 
     mutating func undo(slot: MealSlot, day: PlanDay) -> Bool {
-        guard let index = records.firstIndex(where: { $0.day == day.key && $0.slot == slot }) else { return false }
+        let key = day.key
+        guard let index = records.firstIndex(where: { $0.day == key && $0.slot == slot }) else { return false }
         let record = records.remove(at: index)
         restore(record.deductions)
         return true
@@ -385,19 +397,22 @@ enum PantryPlanner {
         for slot in MealSlot.allCases where fixed[slot] == nil {
             guard let meal = customized[slot] else { continue }
             let portions = meal.foods.flatMap { portion -> [FoodPortion] in
-                guard let id = portion.pantryID, let grams = portion.grams else { return [portion] }
+                guard let grams = portion.grams else { return [portion] }
                 let regular = FoodPortion(portion.name, grams: grams, weight: portion.weight)
-                guard let index = stock.firstIndex(where: { $0.item.id == id && $0.food.name == portion.name &&
-                    $0.item.weight == portion.weight }) else { return [regular] }
+                func matches(_ candidate: Stock) -> Bool {
+                    candidate.food.name == portion.name && candidate.item.weight == portion.weight && candidate.limit > 0
+                }
+                let preferred = portion.pantryID.flatMap { id in stock.firstIndex { $0.item.id == id && matches($0) } }
+                guard let index = preferred ?? stock.firstIndex(where: matches) else { return [regular] }
                 let candidate = stock[index]
                 let limit = min(grams, candidate.limit, candidate.food.dailyStockLimit - usedByFood[portion.name, default: 0])
                 let used = limit == grams ? grams : limit - limit % candidate.food.stockIncrement
                 guard used > 0 else { return [regular] }
                 stock[index].use(used)
                 usedByFood[portion.name, default: 0] += used
-                if used == grams { return [portion] }
-                return [FoodPortion(portion.name, grams: used, weight: portion.weight, pantryID: id),
-                        FoodPortion(portion.name, grams: grams - used, weight: portion.weight)]
+                let stocked = FoodPortion(portion.name, grams: used, weight: portion.weight, pantryID: candidate.item.id)
+                if used == grams { return [stocked] }
+                return [stocked, FoodPortion(portion.name, grams: grams - used, weight: portion.weight)]
             }
             fixed[slot] = Meal(title: meal.title, foods: merging(portions))
         }

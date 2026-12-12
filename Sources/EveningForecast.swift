@@ -21,6 +21,7 @@ struct SavedCityForecast: Codable {
     let timeZoneID: String
     let updatedAt: Date
     let evenings: [String: EveningForecast]
+    var receivedAtByDay: [String: Date]? = nil
 
     static func isFresh(_ date: Date, at now: Date) -> Bool {
         (0..<(6 * 60 * 60)).contains(now.timeIntervalSince(date))
@@ -32,14 +33,15 @@ struct SavedCityForecast: Codable {
 }
 
 struct EveningForecast: Equatable, Codable, Sendable {
-    let minimumTemperature: Double
-    let predictsRain: Bool
+    let minimumTemperature: Double?
+    let predictsRain: Bool?
 
-    var weather: WorkoutWeather { WorkoutWeather(isRaining: predictsRain, temperature: minimumTemperature) }
+    var weather: WorkoutWeather { WorkoutWeather(isRaining: predictsRain == true, temperature: minimumTemperature) }
 
     var summary: String {
-        let rain = predictsRain ? "有雨" : "无雨"
-        return "\(WorkoutSchedule.hours) 预报 · \(weather.temperatureText ?? "–")°C · \(rain)"
+        let rain = predictsRain.map { $0 ? "有雨" : "无雨" } ?? "降雨待更新"
+        let temperature = weather.temperatureText.map { "\($0)°C" } ?? "气温待更新"
+        return "\(WorkoutSchedule.hours) 预报 · \(temperature) · \(rain)"
     }
 }
 
@@ -118,20 +120,22 @@ enum OpenMeteo {
         var result: [String: EveningForecast] = [:]
         for offset in 0..<7 {
             let date = day.addingDays(offset)
-            guard let interval = WorkoutSchedule.interval(on: date, calendar: calendar),
-                  let start = indices[Int(interval.start.timeIntervalSince1970)],
-                  let end = indices[Int(interval.end.timeIntervalSince1970)],
-                  let from = hourly.temperature_2m.element(at: start), let to = hourly.temperature_2m.element(at: end),
-                  from.isFinite, to.isFinite else { continue }
+            guard let interval = WorkoutSchedule.interval(on: date, calendar: calendar) else { continue }
+            let start = indices[Int(interval.start.timeIntervalSince1970)]
+            let end = indices[Int(interval.end.timeIntervalSince1970)]
+            let temperatures = [start, end].compactMap { hourly.temperature_2m?.element(at: $0) }.filter(\.isFinite)
+            let minimum = temperatures.min()
             // Accumulations at 20:00 cover the preceding hour, starting at 19:00.
-            let rain = hourly.rain.element(at: end)
-            let showers = hourly.showers.element(at: end)
-            let fromCode = hourly.weather_code.element(at: start)
-            let toCode = hourly.weather_code.element(at: end)
-            let codes = [fromCode, toCode].compactMap { $0 }
-            guard rain != nil || showers != nil || !codes.isEmpty else { continue }
+            let rain = hourly.rain?.element(at: end)
+            let showers = hourly.showers?.element(at: end)
+            let codes = [start, end].compactMap { hourly.weather_code?.element(at: $0) }
             let wet = (rain ?? 0) > 0 || (showers ?? 0) > 0 || codes.contains(where: rainCodes.contains)
-            result[date.key] = EveningForecast(minimumTemperature: min(from, to), predictsRain: wet)
+            let dry = rain == 0 && showers == 0
+            let cold = minimum.map { $0 < 10 } ?? false
+            // One positive observation is enough to move indoors. Outdoors needs a complete dry, mild hour.
+            guard wet || cold || (dry && temperatures.count == 2) else { continue }
+            result[date.key] = EveningForecast(minimumTemperature: cold || temperatures.count == 2 ? minimum : nil,
+                                               predictsRain: wet ? true : (dry ? false : nil))
         }
         return result
     }
@@ -153,10 +157,10 @@ enum OpenMeteo {
 
     private struct Hourly: Decodable {
         let time: [Int]
-        let temperature_2m: [Double?]
-        let rain: [Double?]
-        let showers: [Double?]
-        let weather_code: [Int?]
+        let temperature_2m: [Double?]?
+        let rain: [Double?]?
+        let showers: [Double?]?
+        let weather_code: [Int?]?
     }
 
     private struct Locations: Decodable {
@@ -173,7 +177,8 @@ enum OpenMeteo {
 }
 
 private extension Array {
-    func element<T>(at index: Int) -> T? where Element == T? {
-        indices.contains(index) ? self[index] : nil
+    func element<T>(at index: Int?) -> T? where Element == T? {
+        guard let index, indices.contains(index) else { return nil }
+        return self[index]
     }
 }

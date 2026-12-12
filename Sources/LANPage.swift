@@ -41,7 +41,7 @@ enum LANPage {
                   <button class="control" type="submit">查看</button>
                 </form>
               </nav>
-              \(workoutCard(details.plan))
+              \(workoutCard(details.plan, today: details.today))
               \(coffeeCard(details))
               \(mealHeading(details.lateSnack))
               \(stockNote)
@@ -61,14 +61,21 @@ enum LANPage {
             """
     }
 
-    private static func workoutCard(_ plan: DayPlan) -> String {
+    private static func workoutCard(_ plan: DayPlan, today: PlanDay) -> String {
         let workout = plan.workout
         let minutes = workout.minutes.map { "<span>\(escape($0)) 分钟</span>" } ?? ""
         let timing = plan.isAway || workout.kind == .rest ? "" : " · \(WorkoutSchedule.hours)"
-        let weather = plan.weatherNote.map { #"<p class="section-label">\#(escape($0))</p>"# } ?? ""
+        let weather = plan.weatherNote.map { note in
+            let source = plan.forecast == nil ? "手动天气 · " : ""
+            return #"<p class="section-label">\#(source)\#(escape(note))</p>"#
+        } ?? ""
         let forecast: String
         if plan.hasIndoorOption, let data = plan.forecast {
             forecast = #"<p class="section-label">\#(escape(data.summary)) · <a class="attribution" href="\#(escape(OpenMeteo.sourceURL.absoluteString))" rel="noreferrer">Open-Meteo</a></p>"#
+        } else if plan.hasIndoorOption, !plan.isIndoor, let temperature = plan.weather.temperatureText {
+            forecast = #"<p class="section-label">手动气温 · \#(escape(temperature))°C</p>"#
+        } else if plan.hasIndoorOption, !plan.isIndoor, plan.day >= today {
+            forecast = #"<p class="section-label">尚无晚间预报。可在 Mac 的「天气与通知」中查看。</p>"#
         } else {
             forecast = ""
         }

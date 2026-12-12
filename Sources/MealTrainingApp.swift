@@ -105,7 +105,7 @@ private struct PlannerView: View {
                                   }
                                   store.setRuofan(enabled, on: day.day)
                               }, confirmMeal: { slot in
-                                  if pantry.confirm(details.menu.meals[slot], slot: slot, day: day.day) {
+                                  if pantry.confirm(slot, in: details) {
                                       coffee.keepUsualWithMeal(on: day.day)
                                   }
                               }, undoMeal: { slot in
