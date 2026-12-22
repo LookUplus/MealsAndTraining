@@ -27,54 +27,61 @@ struct NutritionProfileView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("饮食目标")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-            caption("资料保存在这台 Mac。适用于 20–78 岁的一般成年人，孕期和哺乳期需要另外评估。")
+            PlannerSectionTitle("饮食目标", icon: "target",
+                                subtitle: "资料保存在这台 Mac。适用于 20–78 岁的一般成年人，孕期和哺乳期需要另外评估。")
 
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-                GridRow {
-                    numberField("年龄（岁）", value: $age)
-                    numberField("身高（厘米）", value: $height)
-                    numberField("当前体重（公斤）", value: $weight)
-                }
-            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .top, spacing: 12) {
+                            numberField("年龄（岁）", value: $age)
+                            numberField("身高（厘米）", value: $height)
+                            numberField("当前体重（公斤）", value: $weight)
+                        }
 
-            VStack(alignment: .leading, spacing: 9) {
-                Picker("能量估算公式", selection: $equation) {
-                    Text("请选择").tag(nil as EnergyEquation?)
-                    ForEach(EnergyEquation.allCases) { entry in
-                        Text(entry.title).tag(Optional(entry))
+                        Divider()
+
+                        Picker("能量估算公式", selection: $equation) {
+                            Text("请选择").tag(nil as EnergyEquation?)
+                            ForEach(EnergyEquation.allCases) { entry in
+                                Text(entry.title).tag(Optional(entry))
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Picker("日常活动量", selection: $activity) {
+                            ForEach(ActivityLevel.allCases) { entry in Text(entry.title).tag(entry) }
+                        }
+                        .pickerStyle(.menu)
+
+                        Picker("体重目标", selection: $goal) {
+                            ForEach(NutritionGoal.allCases) { entry in Text(entry.title).tag(entry) }
+                        }
+                        .pickerStyle(.segmented)
+
+                        if goal != .maintain {
+                            numberField("目标体重（公斤）", value: $goalWeight)
+                                .frame(maxWidth: 165)
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .plannerSurface()
+
+                    if let targets = draft.flatMap({ try? $0.targets() }) {
+                        Label(targets.summary, systemImage: "fork.knife")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(Theme.accentInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(targets.summary)
+                            .padding(.horizontal, 4)
                     }
                 }
-                .pickerStyle(.segmented)
-
-                Picker("日常活动量", selection: $activity) {
-                    ForEach(ActivityLevel.allCases) { entry in Text(entry.title).tag(entry) }
-                }
-                .pickerStyle(.menu)
-
-                Picker("体重目标", selection: $goal) {
-                    ForEach(NutritionGoal.allCases) { entry in Text(entry.title).tag(entry) }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            if goal != .maintain {
-                numberField("目标体重（公斤）", value: $goalWeight)
-                    .frame(maxWidth: 165)
-            }
-
-            if let targets = draft.flatMap({ try? $0.targets() }) {
-                Label(targets.summary, systemImage: "fork.knife")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Theme.accentInk)
-                    .accessibilityLabel(targets.summary)
+                .padding(2)
             }
 
             if let problem {
-                Text(problem)
+                Label(problem, systemImage: "exclamationmark.circle")
                     .font(.callout)
                     .foregroundStyle(Theme.accentInk)
                     .fixedSize(horizontal: false, vertical: true)
@@ -89,14 +96,15 @@ struct NutritionProfileView: View {
                 }
                 Spacer()
                 Button("取消") { dismiss() }
+                    .plannerButton()
                     .keyboardShortcut(.cancelAction)
                 Button("保存并排餐", action: save)
                     .plannerButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
-        .frame(width: 530)
+        .padding(22)
+        .frame(width: 530, height: 452)
         .background(Theme.canvas)
     }
 
@@ -105,19 +113,12 @@ struct NutritionProfileView: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(Theme.muted)
-            TextField(title, text: value)
+            TextField("", text: value)
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .monospacedDigit()
                 .accessibilityLabel(title)
         }
-    }
-
-    private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(.callout)
-            .foregroundStyle(Theme.muted)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var draft: NutritionProfile? {

@@ -8,24 +8,14 @@ struct LateSnackCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Image(systemName: "moon.stars.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityHidden(true)
-
-                Text("晚间加餐")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
+                PlannerSectionTitle("晚间加餐", icon: "moon.stars.fill")
                 Spacer(minLength: 8)
                 Text("\(LateSnackPlan.timeLabel) · 按需")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.ink)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(Theme.card, in: Capsule())
+                    .background(Theme.neutralWash, in: Capsule())
             }
 
             if let snack = plan.recorded {
@@ -59,14 +49,9 @@ struct LateSnackCard: View {
                 }
             }
         }
-        .padding(17)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.evening, in: RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Theme.line, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .plannerSurface()
     }
 
     private func option(_ snack: LateSnack, isFirst: Bool) -> some View {
@@ -84,7 +69,7 @@ struct LateSnackCard: View {
         }
         .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 11))
+        .background(Theme.canvas, in: RoundedRectangle(cornerRadius: 11))
     }
 
     private func serving(_ snack: LateSnack) -> some View {

@@ -96,6 +96,10 @@ struct PantryState: Codable {
         let meal: Meal
         let deductions: [Deduction]
         let snackBudget: SnackBudget?
+
+        var location: MealLocation {
+            meal.foods.allSatisfy { $0.grams != nil } ? .home : .out
+        }
     }
 
     struct Deduction: Codable {
@@ -228,25 +232,36 @@ struct PantryState: Codable {
         return true
     }
 
-    func menu(for defaults: DailyMeals, on day: PlanDay, today: PlanDay, isAway: Bool,
+    func resolvedLocations(on day: PlanDay, scheduled: MealLocations) -> MealLocations {
+        let key = day.key
+        var result = scheduled
+        for record in records where record.day == key { result[record.slot] = record.location }
+        return result
+    }
+
+    func menu(for defaults: DailyMeals, on day: PlanDay, today: PlanDay, locations: MealLocations,
               reservingMilk: Int = 0, ruofanChoice: Bool? = nil, ruofanMeals: DailyMeals? = nil,
               targets: MealTargets? = nil) -> PantryMenu {
         let key = day.key
         let served = records.filter { $0.day == key }
         let confirmed = Dictionary(uniqueKeysWithValues: served.map { ($0.slot, $0.meal) })
         let budget = confirmed.count == MealSlot.allCases.count ? served.last?.snackBudget : nil
-        if isAway {
+        if locations.allOut {
             return PantryMenu(meals: DailyMeals(first: confirmed[.first] ?? defaults.first,
                                                second: confirmed[.second] ?? defaults.second),
                               confirmed: Set(confirmed.keys), recordedSnackBudget: budget)
         }
         let remaining = day < today ? [] : availableItems(on: day)
-        let customized = (mealOverrides?[day.key] ?? [:]).filter { confirmed[$0.key] == nil }
-        let usesRuofan = confirmed[.first]?.usesRuofan ?? customized[.first]?.usesRuofan
-            ?? ruofanChoice ?? remaining.contains(where: \.hasRuofanServing)
+        let customized = (mealOverrides?[key] ?? [:]).filter { confirmed[$0.key] == nil && locations[$0.key] == .home }
+        let usesRuofan = locations[.first] == .home && (confirmed[.first]?.usesRuofan ?? customized[.first]?.usesRuofan
+            ?? ruofanChoice ?? remaining.contains(where: \.hasRuofanServing))
         let planned = usesRuofan ? (ruofanMeals ?? defaults.usingRuofan()) : defaults
 
-        return PantryMenu(meals: PantryPlanner.meals(planned, remaining: remaining, confirmed: confirmed,
+        var fixedMeals = confirmed
+        for slot in MealSlot.allCases where locations[slot] == .out && fixedMeals[slot] == nil {
+            fixedMeals[slot] = planned[slot]
+        }
+        return PantryMenu(meals: PantryPlanner.meals(planned, remaining: remaining, fixedMeals: fixedMeals,
                                                      reservingMilk: reservingMilk, customized: customized, targets: targets),
                               confirmed: Set(confirmed.keys), customized: Set(customized.keys), recordedSnackBudget: budget)
     }
@@ -380,7 +395,7 @@ enum PantryPlanner {
         }
     }
 
-    static func meals(_ defaults: DailyMeals, remaining: [PantryItem], confirmed: [MealSlot: Meal] = [:],
+    static func meals(_ defaults: DailyMeals, remaining: [PantryItem], fixedMeals: [MealSlot: Meal] = [:],
                       reservingMilk: Int = 0, customized: [MealSlot: Meal] = [:],
                       targets: MealTargets? = nil) -> DailyMeals {
         var stock = remaining.compactMap { item -> Stock? in
@@ -389,9 +404,9 @@ enum PantryPlanner {
             guard food.group != .shake || entry.limit == RuofanShake.grams else { return nil }
             return entry
         }
-        var fixed = confirmed
+        var fixed = fixedMeals
         var usedByFood: [String: Int] = [:]
-        for portion in confirmed.values.flatMap(\.foods) where portion.pantryID != nil {
+        for portion in fixedMeals.values.flatMap(\.foods) where portion.pantryID != nil {
             usedByFood[portion.name, default: 0] += portion.grams ?? 0
         }
         for slot in MealSlot.allCases where fixed[slot] == nil {
@@ -432,7 +447,12 @@ enum PantryPlanner {
         let referenceEnergy = customized.isEmpty ? totals.energy : nutrition(of: defaults.first.foods + defaults.second.foods).energy
         let energyLimit = max(totals.energy, referenceEnergy + energyTolerance)
         let proteinFloor = min(targets.map { Double($0.proteinGrams) } ?? proteinReference, totals.protein)
-        let minimumEnergy = targets.map { min(totals.energy, Double($0.calories) - 2 * energyTolerance) } ?? -.infinity
+        let minimumEnergy = targets.map { target in
+            // With an unweighed dining-out meal, compare substitutions to the weighed home portion.
+            let mixed = fixedMeals.values.contains { $0.measuredNutrition == nil }
+            let targetEnergy = mixed ? referenceEnergy : Double(target.calories)
+            return min(totals.energy, targetEnergy - 2 * energyTolerance)
+        } ?? -.infinity
 
         // Reserve matching ingredients for their original dishes before offering alternatives.
         for exactMatch in [true, false] {

@@ -10,16 +10,11 @@ struct CoffeeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 9) {
-                Image(systemName: "cup.and.saucer")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.accentInk)
-                    .frame(width: 34, height: 34)
-                    .background(Theme.accentWash, in: RoundedRectangle(cornerRadius: 9))
-                    .accessibilityHidden(true)
+            HStack(spacing: 12) {
+                PlannerIcon("cup.and.saucer")
 
                 Text("咖啡")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .accessibilityAddTraits(.isHeader)
 
@@ -80,16 +75,10 @@ struct CoffeeCard: View {
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.leading, 43)
+                .padding(.leading, 46)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line, lineWidth: 1).allowsHitTesting(false)
-        }
     }
 
     private func option(_ choice: CoffeeChoice) -> some View {

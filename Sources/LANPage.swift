@@ -5,8 +5,10 @@ enum LANPage {
         let day = details.plan.day
         let isToday = day == details.today
         let date = day.year == details.today.year ? day.dateTitle : "\(day.year)年\(day.dateTitle)"
-        let location = details.plan.isAway ? "出门在外" : "在家"
-        let stockNote = details.stockNote.map { #"<p class="stock-note">\#(escape($0))</p>"# } ?? ""
+        let travel = details.plan.isAway ? #"<span class="pill">出门在外</span>"# : ""
+        let snackLink = details.lateSnack == nil ? "" :
+            "<a href=\"#late-snack\">\(LateSnackPlan.timeLabel) 加餐</a>"
+        let stockNote = details.locations.allOut ? "" : details.stockNote.map { #"<p class="stock-note">\#(escape($0))</p>"# } ?? ""
         let weekLinks = week.map { entry in
             let current = entry.day == day ? #" aria-current="date""# : ""
             return """
@@ -28,8 +30,9 @@ enum LANPage {
             <body><main>
               <header class="heading">
                 <p class="app-name">Meals &amp; Training</p>
-                <div class="date-line"><h1>\(escape(date))</h1><span class="pill">\(location)</span></div>
-                <p class="muted">\(isToday ? "今天 · " : "")\(day.weekdayTitle)</p>
+                <div class="date-line"><h1>\(escape(date))</h1>\(travel)</div>
+                <div class="day-context"><span>\(isToday ? "今天 · " : "")\(day.weekdayTitle)</span>
+                  <span>\(escape(details.locations.summary))</span></div>
               </header>
               <nav class="day-nav" aria-label="切换日期">
                 <a class="control" href="?date=\(day.addingDays(-1).key)">前一天</a>
@@ -41,6 +44,9 @@ enum LANPage {
                   <button class="control" type="submit">查看</button>
                 </form>
               </nav>
+              <nav class="section-nav" aria-label="页内导航">
+                <a href="#meals">查看两餐</a>\(snackLink)
+              </nav>
               \(workoutCard(details.plan, today: details.today))
               \(coffeeCard(details))
               \(mealHeading(details.lateSnack))
@@ -49,8 +55,8 @@ enum LANPage {
                 \(mealCard(.first, details))
                 \(mealCard(.second, details))
               </div>
-              \(snackCard(details.lateSnack))
               <p class="guide muted">\(escape(details.measurementGuide))</p>
+              \(snackCard(details.lateSnack))
               <section class="card">
                 <h2>一周训练</h2>
                 <ul class="week">\(weekLinks)</ul>
@@ -102,7 +108,7 @@ enum LANPage {
         let choice = coffee.serving?.choice.title ?? "还没选咖啡"
         let milk: String
         if let serving = coffee.serving, serving.choice == .latte {
-            milk = #"<p class="muted">牛奶 \#(serving.latteMilkGrams) 克 · \#(escape(coffee.milkDetail(isAway: details.plan.isAway)))</p>"#
+            milk = #"<p class="muted">牛奶 \#(serving.latteMilkGrams) 克 · \#(escape(coffee.milkDetail(isAway: details.locations.allOut)))</p>"#
         } else {
             milk = ""
         }
@@ -118,7 +124,9 @@ enum LANPage {
     private static func mealCard(_ slot: MealSlot, _ details: DayDetails) -> String {
         let meal = details.menu.meals[slot]
         let label = slot == .first ? "第一餐" : "第二餐"
-        let time = details.plan.isAway ? "" : (slot == .first ? " · 12:00–13:00" : " · 17:00 左右")
+        let location = details.locations[slot]
+        let time = location == .home ? (slot == .first ? "12:00–13:00" : "17:00 左右") : ""
+        let locationStyle = location == .home ? "home" : "out"
         let milk = details.coffee.milkFromMeals[slot] ?? [:]
         let foods = meal.foods.map { food in
             let stock = food.pantryID == nil ? "" : #" <small class="pill stock">库存</small>"#
@@ -144,8 +152,10 @@ enum LANPage {
             #"<p class="meal-nutrition muted">约 \#($0.roundedCalories) 大卡 · 蛋白质约 \#($0.roundedProtein) 克</p>"#
         } ?? ""
         return """
-            <section class="card">
-              <p class="section-label muted">\(label)\(time)</p>
+            <section class="card meal">
+              <div class="meal-meta"><span class="meal-slot">\(label)</span>
+                <span class="location \(locationStyle)">\(escape(location.title))</span>
+                \(time.isEmpty ? "" : "<span class=\"meal-time\">\(time)</span>")</div>
               <h2>\(escape(meal.title))</h2>
               \(nutrition)
               <ul class="items">\(foods)</ul>
@@ -156,18 +166,11 @@ enum LANPage {
     }
 
     private static func mealHeading(_ snack: LateSnackPlan?) -> String {
-        let actions: String
-        if let snack {
-            let progress = "\(snack.confirmedCount)/\(MealSlot.allCases.count) 餐已确认"
-            actions = """
-                <span class="muted">\(progress)</span>
-                <a class="control" href="#late-snack">\(LateSnackPlan.timeLabel) 加餐</a>
-                """
-        } else {
-            actions = ""
-        }
+        let progress = snack.map {
+            #"<span class="muted">\#($0.confirmedCount)/\#(MealSlot.allCases.count) 餐已确认</span>"#
+        } ?? ""
         return """
-            <div class="meal-heading"><h2>两餐记录</h2>\(actions)</div>
+            <div class="meal-heading" id="meals"><h2>\(snack == nil ? "两餐计划" : "两餐记录")</h2>\(progress)</div>
             """
     }
 
@@ -244,16 +247,17 @@ enum LANPage {
     }
 
     private static let styles = """
-        :root { color-scheme:light dark; --canvas:#f2f1f6; --card:#fff; --text:#2d3142; --muted:#585967; --evening:#eceaf5;
-          --line:#e2dfe9; --wash:#fce6dd; --accent:#864128; --orange:#ef8354; }
+        :root { color-scheme:light dark; --canvas:#f2f1f6; --card:#fff; --text:#2d3142; --muted:#585967; --neutral:#ece9f2;
+          --line:#e2dfe9; --wash:#fce6dd; --accent:#864128; }
         @media (prefers-color-scheme:dark) {
-          :root { --canvas:#1f2230; --card:#2d3142; --text:#f2f1f6; --muted:#cecad9; --line:#4b5064; --evening:#353447;
+          :root { --canvas:#1f2230; --card:#2d3142; --text:#f2f1f6; --muted:#cecad9; --line:#44485b; --neutral:#3b4055;
             --wash:#503a3b; --accent:#ffb496; }
         }
         * { box-sizing:border-box; }
         body { margin:0; background:var(--canvas); color:var(--text); font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
         main { width:min(100%,780px); margin:auto; padding:24px 16px 40px; display:grid; gap:12px; }
-        .heading { padding:2px 3px 0; }
+        .heading { padding:2px 3px 3px; }
+        .day-context { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:14px; color:var(--muted); font-size:.91rem; }
         .app-name { color:var(--accent); font-size:.9rem; font-weight:650; }
         .date-line,.workout-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:12px; }
         h1,h2,p { margin:0; }
@@ -266,25 +270,35 @@ enum LANPage {
         .day-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
         .control,input { min-height:44px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--text); font:inherit; }
         .control { display:grid; place-items:center; padding:7px 11px; text-decoration:none; white-space:nowrap; cursor:pointer; }
-        .today { background:var(--wash); color:var(--accent); }
+        .today { background:var(--wash); color:var(--accent); font-weight:600; }
+        .section-nav { display:flex; flex-wrap:wrap; gap:0 18px; padding:0 3px; }
+        .section-nav a { display:inline-flex; align-items:center; min-height:44px; color:var(--accent);
+          text-underline-offset:.24em; font-size:.9rem; font-weight:600; }
         .card { padding:18px; border:1px solid var(--line); border-radius:16px; background:var(--card); min-width:0; }
         .card p + p,.card h2 + p { margin-top:4px; }
-        .workout { background:#2d3142; color:#f2f1f6; border-color:#464a60; border-top:3px solid var(--orange); }
         .workout-title { margin:5px 0; }
         .workout-title h2 { font-size:1.4rem; }
-        .workout p,.workout-title span { color:#dedce7; }
+        .workout p { color:var(--muted); }
+        .workout-title span { color:var(--accent); font-weight:650; }
         .section-label,.workout-title span,.guide,.shake,.items,.week,.meal-nutrition,form { font-size:.9rem; }
-        .lesson { display:inline-flex; align-items:center; min-height:44px; color:#ffb496; }
+        .lesson { display:inline-flex; align-items:center; min-height:44px; color:var(--accent); }
         .attribution { color:inherit; }
         .meals { display:grid; gap:12px; }
         .meal-heading { display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:space-between; }
         .meal-heading > h2 { margin-right:auto; }
         .meal-heading > span { font-size:.85rem; }
-        .meal-heading > .control { font-size:.9rem; }
-        .snack-card { display:grid; gap:9px; background:var(--evening); }
+        .meal-heading[id],.snack-card[id] { scroll-margin-top:16px; }
+        .meal-meta { display:flex; flex-wrap:wrap; align-items:center; gap:5px 9px; margin-bottom:9px; font-size:.83rem; }
+        .meal-slot { font-weight:650; }
+        .location { padding:2px 8px; border-radius:99px; font-size:.78rem; font-weight:600; }
+        .location.home { background:var(--neutral); color:var(--text); }
+        .location.out { background:var(--wash); color:var(--accent); }
+        .meal-time { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+        .items li > :last-child,.meal-nutrition { font-variant-numeric:tabular-nums; }
+        .snack-card { display:grid; gap:9px; }
         .snack-intake { font-size:.88rem; font-weight:650; }
         .snack-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr)); gap:8px; }
-        .snack-option { background:var(--card); border-radius:11px; padding:10px 12px; }
+        .snack-option { background:var(--canvas); border-radius:11px; padding:10px 12px; }
         .snack-option h3 { font-size:.98rem; margin:0 0 4px; }
         .snack-option p { font-size:.88rem; color:var(--muted); }
         .snack-option .snack-mode { font-size:.78rem; font-weight:650; margin-bottom:4px; }

@@ -70,7 +70,7 @@ enum FoodAssessment: Equatable {
 
     var message: String {
         switch self {
-        case .suitable(let food, _) where food.group == .shake: "按干粉克数记录。库存够一份时，可优先安排在家日的第一餐。"
+        case .suitable(let food, _) where food.group == .shake: "按干粉克数记录。第一餐在家吃且库存够一份时，可优先安排。"
         case .suitable(let food, _) where food.name == FoodCatalog.wholeWheatToast.name:
             "全麦吐司在第一餐按 \(FoodCatalog.toastPortionGrams) 或 \(food.dailyStockLimit) 克安排。"
         case .suitable(let food, _): "优先用于适合的在家餐。\(food.name)会按份量替换。"

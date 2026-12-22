@@ -6,6 +6,7 @@ struct PlannerSidebar: View {
     let selection: PlanDay
     let awayDays: Set<PlanDay>
     let sickDays: Set<PlanDay>
+    let mealLocations: [String: MealLocations]
     let week: [DayPlan]
     let select: (PlanDay) -> Void
     let openDateRange: () -> Void
@@ -14,10 +15,11 @@ struct PlannerSidebar: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Label("日历", systemImage: "calendar")
-                        .font(.headline)
+                    PlannerIcon("calendar", size: 30)
+                    Text("日历")
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                     Spacer()
                     Button("今天") { select(today) }
@@ -28,22 +30,27 @@ struct PlannerSidebar: View {
                 }
 
                 MonthCalendar(month: $month, today: today, selection: selection,
-                              awayDays: awayDays, sickDays: sickDays, select: select)
+                              awayDays: awayDays, sickDays: sickDays, mealLocations: mealLocations, select: select)
 
                 VStack(alignment: .leading, spacing: 10) {
+                    Text("\(selection.dateTitle) · 行程与休息")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.muted)
                     dayToggle("这天出门在外", icon: "suitcase.rolling", isOn: $isAway)
+                        .help("切换行程会调整未确认的两餐和训练。只在外面吃饭时，直接改对应的餐即可。")
                     dayToggle("这天生病休息", icon: "cross.fill", isOn: $isSick)
+                        .help("暂停当天训练，保留用餐安排。")
 
                     Button(action: openDateRange) {
                         Label("批量标记日期…", systemImage: "calendar.badge.plus")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .plannerButton()
-                    .controlSize(.large)
+                    .controlSize(.regular)
                     .help("标记或取消一段出门或生病休息日期")
                 }
-
-                Rectangle().fill(Theme.line).frame(height: 1)
+                .padding(13)
+                .plannerSurface()
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -62,8 +69,8 @@ struct PlannerSidebar: View {
                     }
                 }
             }
-            .padding(.horizontal, 21)
-            .padding(.vertical, 22)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 19)
         }
         .frame(width: 280)
         .frame(maxHeight: .infinity)
@@ -74,8 +81,11 @@ struct PlannerSidebar: View {
 
     private func dayToggle(_ title: String, icon: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 13, weight: .medium))
+            HStack {
+                Label(title, systemImage: icon)
+                    .font(.system(size: 13, weight: .medium))
+                Spacer()
+            }
         }
         .toggleStyle(.switch)
         .tint(Theme.accentInk)
@@ -105,7 +115,7 @@ struct PlannerSidebar: View {
             }
             .font(.system(size: 12))
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
             .background(plan.day == selection ? Theme.accentWash : .clear,
                         in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
@@ -121,6 +131,7 @@ private struct MonthCalendar: View {
     let selection: PlanDay
     let awayDays: Set<PlanDay>
     let sickDays: Set<PlanDay>
+    let mealLocations: [String: MealLocations]
     let select: (PlanDay) -> Void
 
     private let columns = Array(repeating: GridItem(.flexible(minimum: 25), spacing: 2), count: 7)
@@ -137,7 +148,7 @@ private struct MonthCalendar: View {
                 monthButton("chevron.right", label: "下个月", offset: 1)
             }
 
-            LazyVGrid(columns: columns, spacing: 3) {
+            LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(PlanDay.weekdays, id: \.self) { weekday in
                     Text(weekday)
                         .font(.caption.weight(.medium))
@@ -151,15 +162,17 @@ private struct MonthCalendar: View {
                 }
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 15) {
                 HStack(spacing: 5) {
                     Circle().fill(Theme.accentInk).frame(width: 5, height: 5)
-                    Text("已标记出门")
+                    Text("出门")
                 }
+                Label("有外食", systemImage: "fork.knife")
                 Label("生病休息", systemImage: "cross.fill")
             }
             .font(.caption)
             .foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity)
             .padding(.top, 2)
             .accessibilityHidden(true)
         }
@@ -183,9 +196,11 @@ private struct MonthCalendar: View {
         let isToday = day == today
         let isAway = awayDays.contains(day)
         let isSick = sickDays.contains(day)
-        let hasMark = isAway || isSick
-        let location = isAway ? "出门在外" : "在家"
-        let status = isSick ? "\(location) · 生病休息" : location
+        let locations = mealLocations[day.key] ?? MealLocations(isAway: isAway)
+        let hasDiningOut = locations.first == .out || locations.second == .out
+        let hasMark = isAway || isSick || hasDiningOut
+        let status = [isAway ? "出门在外" : nil, isSick ? "生病休息" : nil, locations.summary]
+            .compactMap { $0 }.joined(separator: " · ")
 
         return Button { select(day) } label: {
             ZStack(alignment: .bottom) {
@@ -203,17 +218,16 @@ private struct MonthCalendar: View {
                     .font(.system(size: 13, weight: isSelected || isToday ? .semibold : .medium).monospacedDigit())
                     .foregroundStyle(isSelected ? Theme.onAccent : (day.month == month.month ? Theme.ink : Theme.muted.opacity(0.7)))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.bottom, hasMark ? 5 : 0)
+                    .padding(.bottom, hasMark ? 7 : 0)
                 if hasMark {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 2) {
                         if isAway { Circle().frame(width: 4, height: 4) }
-                        if isSick {
-                            Image(systemName: "cross.fill")
-                                .font(.system(size: 7, weight: .semibold))
-                        }
+                        if hasDiningOut { Image(systemName: "fork.knife") }
+                        if isSick { Image(systemName: "cross.fill") }
                     }
+                    .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(isSelected ? Theme.onAccent : Theme.accentInk)
-                    .padding(.bottom, 2)
+                    .padding(.bottom, 3)
                     .accessibilityHidden(true)
                 }
             }
@@ -250,9 +264,8 @@ struct DateRangeEditor: View {
         let isValid = first <= last
 
         VStack(alignment: .leading, spacing: 19) {
-            Text("批量标记日期")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Theme.ink)
+            PlannerSectionTitle("批量标记日期", icon: "calendar.badge.plus",
+                                subtitle: "包含开始和结束当天")
 
             VStack(spacing: 9) {
                 Picker("标记类型", selection: $mark) {
@@ -261,8 +274,15 @@ struct DateRangeEditor: View {
                 }
                 Picker("标记操作", selection: $enabled) {
                     Text(mark == .away ? "标记出门" : "标记休息").tag(true)
-                    Text(mark == .away ? "改为在家" : "取消休息标记").tag(false)
+                    Text(mark == .away ? "取消出门" : "取消休息").tag(false)
                 }
+                Text(mark == .away
+                     ? "行程有变化的日期，未确认的餐会改为\(enabled ? "外食" : "在家")。之后可在当天计划里单独调整。"
+                     : "只调整当天的训练，用餐安排保持不变。")
+                    .font(.callout)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -282,6 +302,9 @@ struct DateRangeEditor: View {
             .onChange(of: first) { _, value in
                 if value > PlanDay(end) { end = value.date }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .plannerSurface()
 
             if !isValid {
                 Text("结束日期应为开始当天或之后。")
@@ -292,6 +315,7 @@ struct DateRangeEditor: View {
             HStack(spacing: 10) {
                 Spacer()
                 Button("取消") { dismiss() }
+                    .plannerButton()
                     .keyboardShortcut(.cancelAction)
                 Button("保存") {
                     apply(mark, enabled, first, last)
@@ -303,6 +327,7 @@ struct DateRangeEditor: View {
             }
         }
         .padding(25)
-        .frame(width: 370)
+        .frame(width: 400)
+        .background(Theme.canvas)
     }
 }

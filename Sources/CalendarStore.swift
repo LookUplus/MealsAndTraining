@@ -12,6 +12,7 @@ final class CalendarStore {
     private(set) var indoorDays: Set<PlanDay>
     private(set) var temperatures: [String: Double]
     private(set) var ruofanByDate: [String: Bool]
+    private(set) var mealLocations: [String: MealLocations]
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -20,6 +21,7 @@ final class CalendarStore {
     private static let legacyIndoorKey = "indoorDays.v1"
     private static let weatherKey = "workoutWeather.v1"
     private static let ruofanKey = "ruofanByDate.v1"
+    private static let locationsKey = "mealLocations.v1"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -33,6 +35,22 @@ final class CalendarStore {
         }
         temperatures = weather?["temperatures"] as? [String: Double] ?? [:]
         ruofanByDate = defaults.dictionary(forKey: Self.ruofanKey) as? [String: Bool] ?? [:]
+        mealLocations = defaults.data(forKey: Self.locationsKey).flatMap {
+            try? JSONDecoder().decode([String: MealLocations].self, from: $0)
+        } ?? [:]
+    }
+
+    func setMealLocation(_ location: MealLocation, for slot: MealSlot, on day: PlanDay) {
+        let baseline = MealLocations(isAway: awayDays.contains(day))
+        var value = mealLocations[day.key] ?? baseline
+        guard value[slot] != location else { return }
+        value[slot] = location
+        mealLocations[day.key] = value == baseline ? nil : value
+        saveMealLocations()
+    }
+
+    private func saveMealLocations() {
+        defaults.set(try? JSONEncoder().encode(mealLocations), forKey: Self.locationsKey)
     }
 
     func setMark(_ mark: CalendarMark, enabled: Bool, from first: PlanDay, through last: PlanDay) {
@@ -52,6 +70,12 @@ final class CalendarStore {
         guard updated != current else { return }
         switch mark {
         case .away:
+            // A change to the whole day resets its defaults. Recorded meals still take precedence.
+            let changed = current.symmetricDifference(updated)
+            if changed.contains(where: { mealLocations[$0.key] != nil }) {
+                for date in changed { mealLocations.removeValue(forKey: date.key) }
+                saveMealLocations()
+            }
             awayDays = updated
             save(updated, key: Self.awayKey)
         case .sick:

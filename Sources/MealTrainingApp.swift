@@ -87,9 +87,9 @@ private struct PlannerView: View {
         let day = week[selection.weekdayIndex]
         let details = DayDetails(plan: day, today: today, pantry: pantry.state, coffee: coffee.preferences,
                                  awayDays: store.awayDays, ruofanByDate: store.ruofanByDate,
-                                 personalMeals: nutrition.mealPlan)
+                                 personalMeals: nutrition.mealPlan, mealLocations: store.mealLocations)
         let coffeeCard = CoffeeCard(plan: details.coffee, store: coffee, day: day.day, today: today,
-                                    isAway: day.isAway, hasRecordedMeal: !details.menu.confirmed.isEmpty)
+                                    isAway: details.locations.allOut, hasRecordedMeal: !details.menu.confirmed.isEmpty)
 
         GeometryReader { geometry in
             let compact = geometry.size.width < 920
@@ -98,7 +98,12 @@ private struct PlannerView: View {
                     calendarSidebar(week)
                     Divider()
                 }
-                DayDetailView(details: details, coffee: coffeeCard, setWeather: { runtime.setWeather($0, on: day.day) },
+                DayDetailView(details: details, coffee: coffeeCard, managePantry: { showsPantry = true },
+                              editGoals: { showsNutritionProfile = true }, setWeather: { runtime.setWeather($0, on: day.day) },
+                              setMealLocation: { location, slot in
+                                  guard day.day >= .today, !details.menu.confirmed.contains(slot) else { return }
+                                  store.setMealLocation(location, for: slot, on: day.day)
+                              },
                               setRuofan: { enabled in
                                   if details.menu.customized.contains(.first) {
                                       guard pantry.customize(nil, slot: .first, on: day.day) else { return }
@@ -124,6 +129,13 @@ private struct PlannerView: View {
                 .id(day.day)
             }
             .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if compact {
+                        toolbarActions.labelStyle(.iconOnly)
+                    } else {
+                        toolbarActions.labelStyle(.titleAndIcon)
+                    }
+                }
                 if compact {
                     ToolbarItem(placement: .navigation) {
                         Button { showsCompactCalendar.toggle() } label: {
@@ -151,36 +163,6 @@ private struct PlannerView: View {
         .onAppear { [openWindow] in
             runtime.reopenPlanner = { openWindow(id: "planner") }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { showsNutritionProfile = true } label: {
-                    Label("饮食目标", systemImage: "target")
-                }
-                .labelStyle(.titleAndIcon)
-                .help("在本机设置个人资料与饮食目标")
-
-                Button { openSettings() } label: {
-                    Label("天气与通知", systemImage: "cloud.sun")
-                }
-                .labelStyle(.titleAndIcon)
-                .help("设置自动预报、通知和登录时启动")
-
-                Button {
-                    lan.checkAddress()
-                    showsLANAccess = true
-                } label: {
-                    Label("局域网查看", systemImage: "wifi")
-                }
-                .labelStyle(.titleAndIcon)
-                .help("在手机或平板浏览器查看")
-
-                Button { showsPantry = true } label: {
-                    Label("家里食材", systemImage: "basket")
-                }
-                .labelStyle(.titleAndIcon)
-                .help("管理库存和排餐日期")
-            }
-        }
         .sheet(isPresented: $showsDateRange) {
             DateRangeEditor(day: selection) { mark, enabled, first, last in
                 runtime.setCalendarMark(mark, enabled: enabled, from: first, through: last)
@@ -207,15 +189,53 @@ private struct PlannerView: View {
         }
     }
 
+    private var toolbarActions: some View {
+        Group {
+            Button { showsNutritionProfile = true } label: {
+                Label("饮食目标", systemImage: "target")
+            }
+            .help("在本机设置个人资料与饮食目标")
+
+            Button { openSettings() } label: {
+                Label("天气与通知", systemImage: "cloud.sun")
+            }
+            .help("设置自动预报、通知和登录时启动")
+
+            Button {
+                lan.checkAddress()
+                showsLANAccess = true
+            } label: {
+                Label("局域网查看", systemImage: "wifi")
+            }
+            .help("在手机或平板浏览器查看")
+
+            Button { showsPantry = true } label: {
+                Label("家里食材", systemImage: "basket")
+            }
+            .help("管理库存和排餐日期")
+        }
+    }
+
     private func select(_ day: PlanDay) {
         showsCompactCalendar = false
         selection = day
         month = day.monthStart
     }
 
+    private var calendarLocations: [String: MealLocations] {
+        // Resolve the visible dates in one pass over saved meals, including the adjacent months.
+        let days = Dictionary(uniqueKeysWithValues: month.monthGrid.map { ($0.key, $0) })
+        var locations = store.mealLocations
+        for record in pantry.state.records {
+            guard let day = days[record.day] else { continue }
+            locations[record.day, default: MealLocations(isAway: store.awayDays.contains(day))][record.slot] = record.location
+        }
+        return locations
+    }
+
     private func calendarSidebar(_ week: [DayPlan]) -> some View {
         PlannerSidebar(month: $month, today: today, selection: selection,
-                       awayDays: store.awayDays, sickDays: store.sickDays, week: week,
+                       awayDays: store.awayDays, sickDays: store.sickDays, mealLocations: calendarLocations, week: week,
                        select: select, openDateRange: {
                            showsCompactCalendar = false
                            showsDateRange = true
@@ -230,11 +250,12 @@ private struct PlannerView: View {
 
     private func applyMealAlternative(_ choice: MealAlternative, replacing name: String, slot: MealSlot,
                                       plan: DayPlan) -> Bool {
-        guard plan.day == .today, !store.awayDays.contains(plan.day) else { return false }
+        guard plan.day == .today else { return false }
         let state = pantry.state
         let details = DayDetails(plan: plan, today: plan.day, pantry: state, coffee: coffee.preferences,
                                  awayDays: store.awayDays, ruofanByDate: store.ruofanByDate,
-                                 personalMeals: nutrition.mealPlan)
+                                 personalMeals: nutrition.mealPlan, mealLocations: store.mealLocations)
+        guard details.locations[slot] == .home else { return false }
         let current = MealAlternatives.options(for: name, in: slot, details: details, pantry: state)
         guard current.choices.contains(where: { $0.meal == choice.meal }) else { return false }
         return pantry.customize(choice.meal, slot: slot, on: plan.day)
@@ -248,7 +269,8 @@ private struct PlannerView: View {
             let inventory = pantry.state
             let details = DayDetails(plan: week[day.weekdayIndex], today: today, pantry: inventory,
                                      coffee: coffee.preferences, awayDays: runtime.calendar.awayDays,
-                                     ruofanByDate: runtime.calendar.ruofanByDate, personalMeals: nutrition.mealPlan)
+                                     ruofanByDate: runtime.calendar.ruofanByDate, personalMeals: nutrition.mealPlan,
+                                     mealLocations: runtime.calendar.mealLocations)
             return LANPage.render(details, week: week, pantry: inventory.items, path: path)
         }
     }

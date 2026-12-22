@@ -24,11 +24,11 @@ struct MealSwapView: View {
     var body: some View {
         let suggestions = alternatives(ingredient)
 
-        VStack(alignment: .leading, spacing: 15) {
-            Text("换食材")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 16) {
+            PlannerSectionTitle("换食材", icon: "arrow.triangle.2.circlepath",
+                                subtitle: suggestions.recordedDays > 0
+                                  ? "优先推荐过去 \(MealAlternatives.historyWindow) 天里记录吃得少的食材。"
+                                  : "过去 \(MealAlternatives.historyWindow) 天暂无确认记录，先按餐单和库存推荐。")
 
             Picker("想换掉", selection: $ingredient) {
                 ForEach(ingredients, id: \.self) { Text($0).tag($0) }
@@ -36,32 +36,28 @@ struct MealSwapView: View {
             .pickerStyle(.menu)
             .onChange(of: ingredient) { _, _ in showProblem = false }
 
-            Text(suggestions.recordedDays > 0
-                 ? "优先推荐过去 \(MealAlternatives.historyWindow) 天里记录吃得少的食材。"
-                 : "过去 \(MealAlternatives.historyWindow) 天暂无确认记录，先按餐单和库存推荐。")
-                .font(.caption)
-                .foregroundStyle(Theme.muted)
-
-            if suggestions.choices.isEmpty {
-                Text("这项暂时没有符合当天份量和营养要求的替代食材。")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.ink)
-                    .padding(.vertical, 14)
-            } else {
-                ScrollView {
-                    VStack(spacing: 7) {
+            ScrollView {
+                if suggestions.choices.isEmpty {
+                    Text("这项暂时没有符合当天份量和营养要求的替代食材。")
+                        .font(.callout)
+                        .foregroundStyle(Theme.muted)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .plannerSurface()
+                } else {
+                    LazyVStack(spacing: 8) {
                         ForEach(suggestions.choices) { choice in
                             option(choice, showHistory: suggestions.recordedDays > 0)
                         }
                     }
                     .padding(2)
                 }
-                .frame(height: min(275, CGFloat(suggestions.choices.count) * 61 + 4))
             }
+            .id(ingredient)
 
             if showProblem {
-                Text("餐单有更新，请关闭后重新选择。")
-                    .font(.caption)
+                Label("餐单有更新，请关闭后重新选择。", systemImage: "exclamationmark.circle")
+                    .font(.callout)
                     .foregroundStyle(Theme.accentInk)
             }
 
@@ -72,11 +68,12 @@ struct MealSwapView: View {
                 }
                 Spacer()
                 Button("取消") { dismiss() }
+                    .plannerButton()
                     .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
-        .frame(width: 418)
+        .padding(22)
+        .frame(width: 446, height: 410)
         .background(Theme.canvas)
     }
 
@@ -89,7 +86,7 @@ struct MealSwapView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(portion.name)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.headline)
                         .foregroundStyle(Theme.ink)
                     Text(stock + history)
                         .font(.caption)
@@ -97,7 +94,7 @@ struct MealSwapView: View {
                 }
                 Spacer(minLength: 6)
                 Text(portion.amount)
-                    .font(.system(size: 13).monospacedDigit())
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(Theme.ink)
                 Image(systemName: "arrow.right")
                     .font(.caption.weight(.semibold))
@@ -107,12 +104,8 @@ struct MealSwapView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 9))
-            .overlay {
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(Theme.line, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .plannerSurface(12)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("换成\(portion.name)，\(portion.amount)，\(stock + history)")

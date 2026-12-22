@@ -11,30 +11,28 @@ struct LANAccessView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("局域网查看", systemImage: "wifi")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(Theme.ink)
+            PlannerSectionTitle("局域网查看", icon: "wifi",
+                                subtitle: "手机或平板连接同一局域网后，可用浏览器查看餐单、咖啡、训练和库存。请保持 Mac App 运行。")
 
-            Text("让手机或平板连接同一局域网，再用浏览器查看餐单、咖啡、训练和库存。访问时请保持 Mac App 运行。")
-                .font(.callout)
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            switch server.status {
-            case .stopped:
-                Text("共享已关闭")
-                    .font(.callout)
-                    .foregroundStyle(Theme.muted)
-            case .starting:
-                ProgressView("正在开启共享…")
-                    .controlSize(.small)
-            case .unavailable(let message):
-                Label(message, systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .foregroundStyle(Theme.accentInk)
-            case .sharing(let url):
-                sharingLink(url)
+            Group {
+                switch server.status {
+                case .stopped:
+                    Label("共享已关闭", systemImage: "wifi.slash")
+                        .foregroundStyle(Theme.muted)
+                case .starting:
+                    ProgressView("正在开启共享…")
+                        .controlSize(.small)
+                case .unavailable(let message):
+                    Label(message, systemImage: "exclamationmark.circle")
+                        .foregroundStyle(Theme.accentInk)
+                case .sharing(let url):
+                    sharingLink(url)
+                }
             }
+            .font(.callout)
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .plannerSurface()
 
             HStack(spacing: 10) {
                 Spacer()
@@ -51,34 +49,32 @@ struct LANAccessView: View {
                     .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
-        .frame(width: 440)
+        .padding(22)
+        .frame(width: 500, height: 330)
         .background(Theme.canvas)
         .onChange(of: server.status) { _, _ in copied = false }
     }
 
     private func sharingLink(_ url: URL) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        HStack(spacing: 16) {
             SharingQRCode(url: url).equatable()
 
-            Text(url.absoluteString)
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
-                .foregroundStyle(Theme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(9)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 7))
-
-            HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text(url.absoluteString)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("持有链接的同网设备可查看。")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
                 Button(copied ? "已复制链接" : "复制链接") {
                     NSPasteboard.general.clearContents()
                     copied = NSPasteboard.general.setString(url.absoluteString, forType: .string)
                 }
                 .plannerButton()
-                Text("持有链接的同网设备可查看。")
-                    .font(.caption)
-                    .foregroundStyle(Theme.muted)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -88,13 +84,14 @@ private struct SharingQRCode: View, Equatable {
 
     var body: some View {
         if let code = Self.qrCode(for: url) {
+            let scale = max(1, floor(144 / (code.size.width + 8)))
             Image(nsImage: code)
                 .interpolation(.none)
                 .resizable()
-                .frame(width: code.size.width * 5, height: code.size.height * 5)
-                .padding(20)
+                .frame(width: code.size.width * scale, height: code.size.height * scale)
+                .padding(4 * scale)
                 .background(.white, in: RoundedRectangle(cornerRadius: 9))
-                .frame(maxWidth: .infinity)
+                .frame(width: 144, height: 144)
                 .accessibilityLabel("局域网链接二维码")
         }
     }

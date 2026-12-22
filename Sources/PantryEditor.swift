@@ -33,65 +33,53 @@ struct PantryEditor: View {
 
     var body: some View {
         let items = listedItems
-        VStack(alignment: .leading, spacing: 19) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "basket")
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(Theme.accentInk)
-                    .frame(width: 42, height: 42)
-                    .background(Theme.accentWash, in: RoundedRectangle(cornerRadius: 11))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("家里食材")
-                        .font(.system(size: 23, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("同名食材会累加新增克数。要修改剩余总量，点清单里的编辑。")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.muted)
-                }
-                Spacer()
+                PlannerSectionTitle("家里食材", icon: "basket",
+                                    subtitle: "同名食材会累加新增克数。要修改剩余总量，点清单里的编辑。")
+                Spacer(minLength: 4)
                 Button("完成") { dismiss() }
                     .plannerButton()
                     .keyboardShortcut(.cancelAction)
-                    .controlSize(.large)
             }
 
-            schedulingNote
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        schedulingNote
+                        editor.id("pantry-editor")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("库存清单")
+                                .font(.headline)
+                                .foregroundStyle(Theme.ink)
+                                .accessibilityAddTraits(.isHeader)
 
-            editor
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("库存清单")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                if items.isEmpty {
-                    Text("还没添加食材。")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity, minHeight: 84)
-                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(items) { item in
-                                itemRow(item)
-                                if item.id != items.last?.id {
-                                    Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 13)
+                            if items.isEmpty {
+                                Text("还没添加食材。")
+                                    .font(.callout)
+                                    .foregroundStyle(Theme.muted)
+                                    .frame(maxWidth: .infinity, minHeight: 70)
+                                    .plannerSurface()
+                            } else {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(items) { item in
+                                        itemRow(item) { proxy.scrollTo("pantry-editor", anchor: .top) }
+                                        if item.id != items.last?.id {
+                                            Divider().padding(.horizontal, 14)
+                                        }
+                                    }
                                 }
+                                .padding(.vertical, 3)
+                                .plannerSurface()
                             }
                         }
-                        .padding(.vertical, 2)
                     }
-                    .frame(height: min(190, max(74, CGFloat(items.count) * 45 + 6)))
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(2)
                 }
             }
         }
         .padding(22)
-        .frame(width: 580)
+        .frame(width: 580, height: 490)
         .background(Theme.canvas)
     }
 
@@ -106,7 +94,7 @@ struct PantryEditor: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(Theme.ink)
                 Text(detail)
                     .font(.caption)
@@ -160,6 +148,7 @@ struct PantryEditor: View {
 
                 if editedID != nil {
                     Button("取消编辑", action: reset)
+                        .plannerButton()
                 }
                 Button(editedID == nil ? "添加" : "保存", action: save)
                     .plannerButton(prominent: true)
@@ -184,11 +173,11 @@ struct PantryEditor: View {
 
             if let saveProblem {
                 Text(saveProblem)
-                    .font(.system(size: 12))
+                    .font(.caption)
                     .foregroundStyle(Theme.accentInk)
             } else if !validGrams {
                 Text("请输入大于或等于 0 的整数克数。")
-                    .font(.system(size: 12))
+                    .font(.caption)
                     .foregroundStyle(Theme.accentInk)
             } else if !nameIsEmpty && !needsChoice {
                 assessmentNote(assessment)
@@ -197,18 +186,15 @@ struct PantryEditor: View {
         .onChange(of: name) { saveProblem = nil }
         .onChange(of: quantity) { saveProblem = nil }
         .onChange(of: chosenWeight) { saveProblem = nil }
-        .padding(13)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line, lineWidth: 1).allowsHitTesting(false)
-        }
+        .plannerSurface()
     }
 
     private func suggestions(_ foods: [PantryFood], needsChoice: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(needsChoice ? "选择实际有的食材" : "可选食材")
-                .font(.system(size: 12, weight: .medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.muted)
 
             ScrollViewReader { proxy in
@@ -223,12 +209,12 @@ struct PantryEditor: View {
                                     Spacer()
                                     if food.group == .yogurt {
                                         Text("蛋白质 \(food.prepared.protein.formatted()) 克 / 100 克")
-                                            .font(.system(size: 11))
+                                            .font(.caption)
                                             .foregroundStyle(Theme.muted)
                                     }
                                     if food.group == .shake {
                                         Text(RuofanShake.variant)
-                                            .font(.system(size: 11))
+                                            .font(.caption)
                                             .foregroundStyle(Theme.muted)
                                     }
                                     Image(systemName: "plus.circle")
@@ -249,7 +235,7 @@ struct PantryEditor: View {
                     }
                     .padding(3)
                 }
-                .frame(height: CGFloat(min(foods.count, 4)) * 32 + 6)
+                .frame(height: CGFloat(min(foods.count, nameIsEmpty ? 2 : 4)) * 32 + 6)
                 .background(Theme.canvas, in: RoundedRectangle(cornerRadius: 8))
                 .onChange(of: highlightedName) { _, candidate in
                     if let candidate { proxy.scrollTo(candidate, anchor: .center) }
@@ -282,14 +268,14 @@ struct PantryEditor: View {
     }
 
     private func fieldLabel(_ title: String) -> some View {
-        Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.muted)
+        Text(title).font(.caption.weight(.medium)).foregroundStyle(Theme.muted)
     }
 
-    private func itemRow(_ item: PantryItem) -> some View {
+    private func itemRow(_ item: PantryItem, revealEditor: @escaping () -> Void) -> some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.name)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.headline)
                     .foregroundStyle(Theme.ink)
                 switch item.assessment {
                 case .suitable:
@@ -301,11 +287,11 @@ struct PantryEditor: View {
             Spacer(minLength: 1)
             VStack(alignment: .trailing, spacing: 5) {
                 Text(item.amountText)
-                    .font(.system(size: 12).monospacedDigit())
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(Theme.muted)
                 if let deferred = item.deferredLabel(on: today) {
                     Text(deferred)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(Theme.accentInk)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
@@ -315,6 +301,7 @@ struct PantryEditor: View {
             .fixedSize(horizontal: true, vertical: false)
 
             Button {
+                revealEditor()
                 editedID = item.id
                 name = item.name
                 quantity = item.grams.map(String.init) ?? ""
@@ -377,7 +364,7 @@ struct PantryEditor: View {
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 12))
+        .font(.caption)
     }
 
     private func save() {

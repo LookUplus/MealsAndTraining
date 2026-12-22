@@ -27,7 +27,7 @@ struct MealAlternatives {
         let day = details.plan.day
         let menu = details.menu
         let meal = menu.meals[slot]
-        guard day == details.today, !details.plan.isAway, !menu.confirmed.contains(slot),
+        guard day == details.today, details.locations[slot] == .home, !menu.confirmed.contains(slot),
               ingredients(in: meal).contains(name), let original = FoodCatalog.food(named: name)
         else { return Self(choices: [], recordedDays: 0) }
 

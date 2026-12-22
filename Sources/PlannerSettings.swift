@@ -15,6 +15,8 @@ struct PlannerSettings: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                PlannerSectionTitle("天气与通知", icon: "cloud.sun")
+
                 section("晚间天气", icon: "cloud.sun") {
                     Text(runtime.forecast.title)
                         .font(.callout.weight(.semibold))
@@ -29,6 +31,7 @@ struct PlannerSettings: View {
                             .disabled(runtime.forecast.isUpdating)
                         if [.denied, .restricted].contains(runtime.forecast.authorization) {
                             Button("系统设置", action: openSystemSettings)
+                                .plannerButton()
                         }
                     }
 
@@ -39,6 +42,7 @@ struct PlannerSettings: View {
                             .onSubmit(searchCities)
                             .onChange(of: trimmedQuery) { _, _ in resetSearch() }
                         Button("搜索", action: searchCities)
+                            .plannerButton()
                             .disabled(citySearch != nil || trimmedQuery.count < 2)
                     }
                     if let searchNote { caption(searchNote) }
@@ -51,8 +55,14 @@ struct PlannerSettings: View {
                             HStack {
                                 Text(place.displayName)
                                 Spacer()
-                                Image(systemName: "arrow.right")
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Theme.accentInk)
+                                    .accessibilityHidden(true)
                             }
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 9)
+                            .background(Theme.neutralWash, in: RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -83,12 +93,16 @@ struct PlannerSettings: View {
                 }
 
                 section("后台运行", icon: "menubar.rectangle") {
+                    Text("图标显示位置")
+                        .font(.callout.weight(.medium))
                     Picker("图标显示位置", selection: Binding(get: { runtime.iconPlacement },
                                                              set: { runtime.setIconPlacement($0) })) {
                         ForEach(AppIconPlacement.allCases) { placement in
                             Text(placement.title).tag(placement)
                         }
                     }
+                    .labelsHidden()
+                    .accessibilityLabel("图标显示位置")
                     .pickerStyle(.segmented)
                     if runtime.iconPlacement == .automatic {
                         caption("菜单栏图标常驻，Dock 栏图标随主窗口开关。")
@@ -111,9 +125,9 @@ struct PlannerSettings: View {
                     }
                 }
             }
-            .padding(20)
+            .padding(22)
         }
-        .frame(width: 484, height: 510)
+        .frame(width: 514, height: 520)
         .background(Theme.canvas)
         .onDisappear { resetSearch() }
     }
@@ -155,15 +169,19 @@ struct PlannerSettings: View {
 
     private func section<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 9) {
+                PlannerIcon(icon, size: 29)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
             content()
         }
-        .padding(13)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 11))
+        .plannerSurface()
     }
 
     private func caption(_ text: String) -> some View {

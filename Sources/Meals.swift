@@ -80,6 +80,43 @@ enum MealSlot: String, Codable, CaseIterable, Identifiable {
     case first, second
 
     var id: Self { self }
+    var title: String { self == .first ? "第一餐" : "第二餐" }
+}
+
+enum MealLocation: String, Codable, Hashable, CaseIterable, Identifiable {
+    case home, out
+
+    var id: Self { self }
+    var title: String { self == .home ? "在家" : "外食" }
+    var icon: String { self == .home ? "house" : "fork.knife" }
+}
+
+struct MealLocations: Codable, Hashable {
+    var first: MealLocation
+    var second: MealLocation
+
+    init(first: MealLocation, second: MealLocation) {
+        self.first = first
+        self.second = second
+    }
+
+    init(isAway: Bool) {
+        let location: MealLocation = isAway ? .out : .home
+        self.init(first: location, second: location)
+    }
+
+    subscript(_ slot: MealSlot) -> MealLocation {
+        get { slot == .first ? first : second }
+        set {
+            if slot == .first { first = newValue } else { second = newValue }
+        }
+    }
+
+    var isMixed: Bool { first != second }
+    var allOut: Bool { first == .out && second == .out }
+    var summary: String {
+        isMixed ? "第一餐\(first.title) · 第二餐\(second.title)" : "两餐\(first.title)"
+    }
 }
 
 struct DailyMeals: Equatable {
@@ -131,6 +168,16 @@ struct DailyMeals: Equatable {
         }
         return daysSinceDeparture.isMultiple(of: 2) ? restaurant : hotel
     }
+
+    static func diningOut(on day: PlanDay) -> Self {
+        let number = PlanDay.calendar.ordinality(of: .day, in: .era, for: day.date) ?? day.day
+        return diningOutMenus[number % diningOutMenus.count]
+    }
+
+    private static let diningOutMenus = [
+        departure, restaurant, returnTrip,
+        Self(first: Meal(title: "自选早餐配酸奶", foods: hotel.first.foods), second: hotel.second)
+    ]
 
     private static let oatsAndEgg = Meal(title: "燕麦酸奶碗配鸡蛋", foods: [
         FoodPortion("燕麦", grams: 90),

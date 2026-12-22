@@ -28,7 +28,8 @@ swift_options=(-sdk "$sdk_path" -swift-version 6 -module-cache-path "$build_dir/
 
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 for arch in arm64 x86_64; do
-    "$swiftc_path" "${swift_options[@]}" -target "$arch-apple-macosx14.0" \
+    # The standalone linker also needs SDKROOT to record the SDK, not the deployment target, for AppKit.
+    SDKROOT="$sdk_path" "$swiftc_path" "${swift_options[@]}" -target "$arch-apple-macosx14.0" \
         -O -whole-module-optimization -parse-as-library "$sources"/*.swift -o "$build_dir/MealTraining-$arch"
 done
 xcrun lipo -create "$build_dir/MealTraining-arm64" "$build_dir/MealTraining-x86_64" \
