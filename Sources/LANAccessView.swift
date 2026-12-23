@@ -57,7 +57,7 @@ struct LANAccessView: View {
 
     private func sharingLink(_ url: URL) -> some View {
         HStack(spacing: 16) {
-            SharingQRCode(url: url).equatable()
+            SharingQRCode(url: url, label: "局域网链接二维码").equatable()
 
             VStack(alignment: .leading, spacing: 9) {
                 Text(url.absoluteString)
@@ -79,8 +79,9 @@ struct LANAccessView: View {
     }
 }
 
-private struct SharingQRCode: View, Equatable {
+struct SharingQRCode: View, Equatable {
     let url: URL
+    let label: String
 
     var body: some View {
         if let code = Self.qrCode(for: url) {
@@ -92,7 +93,7 @@ private struct SharingQRCode: View, Equatable {
                 .padding(4 * scale)
                 .background(.white, in: RoundedRectangle(cornerRadius: 9))
                 .frame(width: 144, height: 144)
-                .accessibilityLabel("局域网链接二维码")
+                .accessibilityLabel(label)
         }
     }
 

@@ -6,6 +6,7 @@ import UserNotifications
 
 struct PlannerSettings: View {
     let runtime: PlannerRuntime
+    @Environment(\.openWindow) private var openWindow
 
     @State private var cityQuery = ""
     @State private var suggestions: [ForecastPlace] = []
@@ -89,6 +90,17 @@ struct PlannerSettings: View {
                     } else {
                         Button("启用运动通知") { Task { await runtime.setNotificationEnabled(true) } }
                             .plannerButton(prominent: true)
+                    }
+                }
+
+                section("NAS 同步", icon: runtime.sync.icon) {
+                    HStack {
+                        caption(runtime.sync.status)
+                        Spacer()
+                        Button(runtime.sync.account == nil ? "连接飞牛…" : "管理同步…") {
+                            openWindow(id: "nas-sync")
+                        }
+                        .plannerButton()
                     }
                 }
 
@@ -208,6 +220,10 @@ struct PlannerStatusMenu: View {
             openWindow(id: "planner")
         }
         Button("刷新天气") { runtime.refresh(force: true) }
+        Button("NAS 同步…") {
+            NSApp.activate(ignoringOtherApps: true)
+            openWindow(id: "nas-sync")
+        }
         Button("天气与通知…") {
             NSApp.activate(ignoringOtherApps: true)
             openSettings()

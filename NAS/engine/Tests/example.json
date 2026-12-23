@@ -1,0 +1,23 @@
+{
+  "schema":1,
+  "pantry":{
+    "items": [
+      {"id":"00000000-0000-4000-8000-000000000001","name":"全麦吐司","grams":400,"weight":"prepared"},
+      {"id":"00000000-0000-4000-8000-000000000002","name":"鸡胸肉","grams":440,"weight":"raw"},
+      {"id":"00000000-0000-4000-8000-000000000003","name":"黄瓜","grams":300,"weight":"prepared"},
+      {"id":"00000000-0000-4000-8000-000000000004","name":"三文鱼","grams":150,"weight":"raw","deferredStock":{"fromDay":"2026-05-12"}},
+      {"id":"00000000-0000-4000-8000-000000000005","name":"鸡蛋","grams":0,"weight":"prepared"},
+      {"id":"00000000-0000-4000-8000-000000000006","name":"可乐","grams":500,"weight":"prepared"}
+    ],
+    "records":[]
+  },
+  "coffee":{"byDate":{},"usual":{"choice":"latte","latteMilkGrams":200}},
+  "profile":{"age":35,"heightCM":170,"weightKG":68,"goalWeightKG":64,"equation":"female","activity":"moderate","goal":"lose"},
+  "awayDays":["2026-05-15","2026-05-16"],
+  "sickDays":["2026-05-14"],
+  "indoorDays":[],
+  "temperatures":{},
+  "ruofanByDate":{},
+  "mealLocations":{"2026-05-13":{"first":"home","second":"out"}},
+  "forecasts":{}
+}

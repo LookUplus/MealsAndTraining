@@ -1,0 +1,15 @@
+*.fpk
+*.tgz
+*.zip
+*.log
+*.sock
+*.pid
+*.local
+.local/
+__pycache__/
+meals/app/mealsd
+meals/app/planner
+sync/
+owner
+current.json
+previous.json

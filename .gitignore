@@ -18,3 +18,11 @@ xcuserdata/
 *.p12
 *.mobileprovision
 *.provisionprofile
+*.fpk
+*.zip
+*.heic
+*.HEIC
+**/NAS Backups/
+**/local.mealtraining.calendar*.plist
+**/Cookies/
+**/WebKit/

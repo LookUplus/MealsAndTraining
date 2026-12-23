@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NutritionProfileView: View {
     let store: NutritionProfileStore
+    let syncing: Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var age: String
@@ -12,10 +13,14 @@ struct NutritionProfileView: View {
     @State private var activity: ActivityLevel
     @State private var goal: NutritionGoal
     @State private var problem: String?
+    @State private var originalProfile: NutritionProfile?
+    @State private var deleting = false
 
-    init(store: NutritionProfileStore) {
+    init(store: NutritionProfileStore, syncing: Bool = false) {
         self.store = store
+        self.syncing = syncing
         let profile = store.profile
+        _originalProfile = State(initialValue: profile)
         _age = State(initialValue: profile.map { String($0.age) } ?? "")
         _height = State(initialValue: Self.format(profile?.heightCM))
         _weight = State(initialValue: Self.format(profile?.weightKG))
@@ -28,7 +33,8 @@ struct NutritionProfileView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             PlannerSectionTitle("饮食目标", icon: "target",
-                                subtitle: "资料保存在这台 Mac。适用于 20–78 岁的一般成年人，孕期和哺乳期需要另外评估。")
+                                subtitle: (syncing ? "资料会同步到你的 NAS。" : "资料保存在这台 Mac。")
+                                    + "适用于 20–78 岁的一般成年人，孕期和哺乳期需要另外评估。")
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -89,10 +95,7 @@ struct NutritionProfileView: View {
 
             HStack(spacing: 10) {
                 if store.profile != nil {
-                    Button("删除本机资料", role: .destructive) {
-                        store.clear()
-                        dismiss()
-                    }
+                    Button(syncing ? "删除个人资料" : "删除本机资料", role: .destructive) { deleting = true }
                 }
                 Spacer()
                 Button("取消") { dismiss() }
@@ -106,6 +109,16 @@ struct NutritionProfileView: View {
         .padding(22)
         .frame(width: 530, height: 452)
         .background(Theme.canvas)
+        .alert("删除个人资料？", isPresented: $deleting) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) {
+                guard profileUnchanged() else { return }
+                store.clear()
+                dismiss()
+            }
+        } message: {
+            Text(syncing ? "删除会同步到 NAS。已有用餐记录和历史备份会保留。" : "删除后将恢复示例份量，已有用餐记录会保留。")
+        }
     }
 
     private func numberField(_ title: String, value: Binding<String>) -> some View {
@@ -130,6 +143,7 @@ struct NutritionProfileView: View {
     }
 
     private func save() {
+        guard profileUnchanged() else { return }
         guard let draft else {
             problem = "请填写年龄、身高和体重，并选择能量估算公式。"
             return
@@ -140,6 +154,14 @@ struct NutritionProfileView: View {
         } catch {
             problem = error.localizedDescription
         }
+    }
+
+    private func profileUnchanged() -> Bool {
+        guard store.profile == originalProfile else {
+            problem = "个人资料已更新。请关闭后重新打开，核对最新内容。"
+            return false
+        }
+        return true
     }
 
     private static func number(_ value: String) -> String {

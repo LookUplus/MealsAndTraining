@@ -1,0 +1,11 @@
+appname               = meals
+version               = 1.0.0
+display_name          = Meals & Training
+desc                  = 个人饮食与训练计划，支持移动浏览器和 Mac 双向同步。仅限安装时指定的飞牛用户。
+platform              = x86
+source                = thirdparty
+maintainer            = Meals and Training
+desktop_uidir         = ui
+desktop_applaunchname = meals.Application
+os_min_version        = 1.1.3100
+ctl_stop              = true

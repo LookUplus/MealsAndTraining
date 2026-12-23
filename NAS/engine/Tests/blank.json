@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "pantry": {"items":[],"records":[]},
+  "coffee":{"byDate":{}},
+  "awayDays":[],
+  "sickDays":[],
+  "indoorDays":[],
+  "temperatures":{},
+  "ruofanByDate":{},
+  "mealLocations":{},
+  "forecasts":{}
+}

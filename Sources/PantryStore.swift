@@ -71,8 +71,12 @@ final class PantryStore {
     @discardableResult
     private func save(_ updated: PantryState) -> Bool {
         guard let data = try? JSONEncoder().encode(updated) else { return false }
+        replacePlan(updated, encoded: data)
+        return true
+    }
+
+    func replacePlan(_ updated: PantryState, encoded data: Data) {
         defaults.set(data, forKey: Self.key)
         state = updated
-        return true
     }
 }

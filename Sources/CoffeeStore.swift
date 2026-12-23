@@ -50,6 +50,10 @@ final class CoffeeStore {
 
     private func save(_ value: CoffeePreferences) {
         guard let data = try? JSONEncoder().encode(value) else { return }
+        replacePlan(value, encoded: data)
+    }
+
+    func replacePlan(_ value: CoffeePreferences, encoded data: Data) {
         defaults.set(data, forKey: Self.key)
         preferences = value
     }

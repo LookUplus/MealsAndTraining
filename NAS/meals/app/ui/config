@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "meals.Application": {
+      "title": "Meals & Training",
+      "icon": "images/icon_{0}.png",
+      "type": "url",
+      "protocol": "",
+      "gatewayPrefix": "/app/meals",
+      "gatewaySocket": "app.sock",
+      "url": "/app/meals/",
+      "allUsers": false
+    }
+  }
+}

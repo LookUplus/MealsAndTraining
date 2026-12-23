@@ -58,6 +58,13 @@ final class ForecastStore: NSObject, CLLocationManagerDelegate {
         return devicePlace == nil ? "选择预报位置" : "本机定位"
     }
 
+    /// Only share forecasts from the latest successful request. Older fallback entries must
+    /// not get a new timestamp, and no place identifier or coordinates leave the Mac.
+    var latestForecasts: [String: EveningForecast] {
+        guard let updatedAt else { return [:] }
+        return forecasts.filter { receivedAtByDay[$0.key] == updatedAt }
+    }
+
     var statusText: String {
         if isLocating && devicePlace == nil && city == nil { return "正在获取本机位置…" }
         if isUpdating { return "正在更新晚间预报…" }

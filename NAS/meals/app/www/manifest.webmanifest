@@ -1,0 +1,16 @@
+{
+  "id": "/app/meals/",
+  "name": "Meals & Training",
+  "short_name": "Meals",
+  "lang": "zh-CN",
+  "description": "在手机上看今天的餐单与训练，记录用餐和家里的食材。",
+  "scope": "/app/meals/",
+  "start_url": "/app/meals/",
+  "display": "standalone",
+  "background_color": "#F2F1F6",
+  "theme_color": "#2D3142",
+  "icons": [
+    { "src": "/app/meals/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/app/meals/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

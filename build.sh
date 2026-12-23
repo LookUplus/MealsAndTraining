@@ -16,15 +16,22 @@ bundle="$build_dir/$bundle_name"
 host_target="$(uname -m)-apple-macosx14.0"
 swift_options=(-sdk "$sdk_path" -swift-version 6 -module-cache-path "$build_dir/modules")
 
-"$swiftc_path" "${swift_options[@]}" -target "$host_target" \
-    "$sources/PlanDay.swift" "$sources/Meals.swift" "$sources/TrainingPlan.swift" \
-    "$sources/EveningForecast.swift" "$sources/ForecastStore.swift" "$sources/WorkoutReminder.swift" \
-    "$sources/FoodCatalog.swift" "$sources/PantryPlan.swift" "$sources/PantryStore.swift" "$sources/CoffeePlan.swift" "$sources/CoffeeStore.swift" \
-    "$sources/DayDetails.swift" "$sources/LateSnack.swift" "$sources/LANHTTP.swift" "$sources/LANPage.swift" \
-    "$sources/CalendarStore.swift" "$sources/MealAlternatives.swift" \
-    "$sources/NutritionProfile.swift" "$sources/PersonalMealPlan.swift" "$sources/NutritionProfileStore.swift" \
+test_sources=(
+    "$sources/PlanDay.swift" "$sources/Meals.swift" "$sources/TrainingPlan.swift"
+    "$sources/EveningForecast.swift" "$sources/ForecastStore.swift" "$sources/WorkoutReminder.swift"
+    "$sources/FoodCatalog.swift" "$sources/PantryPlan.swift" "$sources/PantryStore.swift" "$sources/CoffeePlan.swift" "$sources/CoffeeStore.swift"
+    "$sources/DayDetails.swift" "$sources/LateSnack.swift" "$sources/LANHTTP.swift" "$sources/LANPage.swift"
+    "$sources/CalendarStore.swift" "$sources/MealAlternatives.swift"
+    "$sources/NutritionProfile.swift" "$sources/PersonalMealPlan.swift" "$sources/NutritionProfileStore.swift"
+)
+"$swiftc_path" "${swift_options[@]}" -target "$host_target" "${test_sources[@]}" \
     "$project_dir/Tests/PlanChecks.swift" -o "$build_dir/checks"
 "$build_dir/checks"
+
+"$swiftc_path" "${swift_options[@]}" -target "$host_target" "${test_sources[@]}" \
+    "$sources/SyncDocument.swift" "$sources/NASProtocol.swift" "$sources/NASWebBridge.swift" \
+    "$sources/PlannerSync.swift" "$project_dir/Tests/SyncChecks.swift" -o "$build_dir/sync-checks"
+"$build_dir/sync-checks"
 
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 for arch in arm64 x86_64; do

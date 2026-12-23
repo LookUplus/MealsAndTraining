@@ -9,6 +9,7 @@ struct PantryEditor: View {
     @State private var name = ""
     @State private var quantity = ""
     @State private var editedID: UUID?
+    @State private var originalItem: PantryItem?
     @State private var chosenWeight: FoodWeight?
     @State private var showsResults = true
     @State private var highlightedName: String?
@@ -303,6 +304,7 @@ struct PantryEditor: View {
             Button {
                 revealEditor()
                 editedID = item.id
+                originalItem = item
                 name = item.name
                 quantity = item.grams.map(String.init) ?? ""
                 chosenWeight = item.weight
@@ -369,6 +371,10 @@ struct PantryEditor: View {
 
     private func save() {
         guard !nameIsEmpty, validGrams else { return }
+        if let editedID, store.state.items.first(where: { $0.id == editedID }) != originalItem {
+            saveProblem = "这项库存已更新。请重新选择清单中的食材，再修改剩余总量。"
+            return
+        }
         if assessment == .unknown && !FoodCatalog.search(name).isEmpty { return }
         var weight = FoodWeight.prepared
         if case .suitable(let food, let suggested) = assessment, food.raw != nil {
@@ -388,6 +394,7 @@ struct PantryEditor: View {
     private func reset() {
         saveProblem = nil
         editedID = nil
+        originalItem = nil
         name = ""
         quantity = ""
         chosenWeight = nil

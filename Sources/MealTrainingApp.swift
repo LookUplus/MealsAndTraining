@@ -4,9 +4,6 @@ import SwiftUI
 @main
 struct MealTrainingApp: App {
     @NSApplicationDelegateAdaptor(MealTrainingDelegate.self) private var delegate
-    @State private var pantry = PantryStore()
-    @State private var coffee = CoffeeStore()
-    @State private var nutrition = NutritionProfileStore()
     @State private var lan = LANServer()
     @AppStorage("appearance.v1") private var appearance: PlannerAppearance = .system
 
@@ -15,7 +12,8 @@ struct MealTrainingApp: App {
         let showsMenuBarIcon = runtime.iconPlacement.showsMenuBarIcon
 
         Window("Meals & Training", id: "planner") {
-            PlannerView(runtime: runtime, pantry: pantry, coffee: coffee, nutrition: nutrition, lan: lan)
+            PlannerView(runtime: runtime, pantry: runtime.pantry, coffee: runtime.coffee,
+                        nutrition: runtime.nutrition, lan: lan)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
                 .tint(Theme.accentInk)
                 .preferredColorScheme(appearance.colorScheme)
@@ -34,6 +32,15 @@ struct MealTrainingApp: App {
                 .pickerStyle(.inline)
             }
         }
+
+        Window("NAS 同步", id: "nas-sync") {
+            NASSyncView(sync: runtime.sync)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .tint(Theme.accentInk)
+                .preferredColorScheme(appearance.colorScheme)
+        }
+        .defaultSize(width: 532, height: 556)
+        .windowResizability(.contentMinSize)
 
         MenuBarExtra("Meals & Training", systemImage: "fork.knife.circle",
                      isInserted: Binding(get: { showsMenuBarIcon }, set: { runtime.setMenuBarIconInserted($0) })) {
@@ -130,7 +137,7 @@ private struct PlannerView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if compact {
+                    if compact || geometry.size.width < 1040 {
                         toolbarActions.labelStyle(.iconOnly)
                     } else {
                         toolbarActions.labelStyle(.titleAndIcon)
@@ -176,7 +183,7 @@ private struct PlannerView: View {
             LANAccessView(server: lan, start: startLANSharing)
         }
         .sheet(isPresented: $showsNutritionProfile) {
-            NutritionProfileView(store: nutrition)
+            NutritionProfileView(store: nutrition, syncing: runtime.sync.account != nil)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshToday()
@@ -194,12 +201,17 @@ private struct PlannerView: View {
             Button { showsNutritionProfile = true } label: {
                 Label("饮食目标", systemImage: "target")
             }
-            .help("在本机设置个人资料与饮食目标")
+            .help("设置个人资料与饮食目标")
 
             Button { openSettings() } label: {
                 Label("天气与通知", systemImage: "cloud.sun")
             }
             .help("设置自动预报、通知和登录时启动")
+
+            Button { openWindow(id: "nas-sync") } label: {
+                Label("NAS 同步", systemImage: runtime.sync.icon)
+            }
+            .help("NAS 同步 · \(runtime.sync.status)")
 
             Button {
                 lan.checkAddress()

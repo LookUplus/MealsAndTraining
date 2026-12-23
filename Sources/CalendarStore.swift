@@ -23,6 +23,24 @@ final class CalendarStore {
     private static let ruofanKey = "ruofanByDate.v1"
     private static let locationsKey = "mealLocations.v1"
 
+    // Sync has already validated each date and prepared all encoded fields before changing any store.
+    func replacePlan(away: Set<PlanDay>, sick: Set<PlanDay>, indoor: Set<PlanDay>,
+                     temperatures: [String: Double], ruofan: [String: Bool],
+                     locations: [String: MealLocations], locationsData: Data) {
+        awayDays = away
+        sickDays = sick
+        indoorDays = indoor
+        self.temperatures = temperatures
+        ruofanByDate = ruofan
+        mealLocations = locations
+        save(away, key: Self.awayKey)
+        save(sick, key: Self.sickKey)
+        defaults.set(["rainDays": indoor.sorted().map(\.key), "temperatures": temperatures] as [String: Any],
+                     forKey: Self.weatherKey)
+        defaults.set(ruofan, forKey: Self.ruofanKey)
+        defaults.set(locationsData, forKey: Self.locationsKey)
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         awayDays = Self.load(key: Self.awayKey, from: defaults)

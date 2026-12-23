@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f1f6" media="(prefers-color-scheme:light)">
+  <meta name="theme-color" content="#1f2230" media="(prefers-color-scheme:dark)">
+  <meta name="referrer" content="same-origin">
+  <title>Meals &amp; Training</title>
+  <link rel="manifest" href="/app/meals/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" href="/app/meals/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/app/meals/icon-192.png">
+  <link rel="stylesheet" href="/app/meals/style.css">
+  <script src="/app/meals/app.js" defer></script>
+</head>
+<body>
+  <header class="bar shell">
+    <a class="wordmark" href="/app/meals/" aria-label="返回今天">
+      <img alt="" width="29" height="29" src="/app/meals/icon-192.png">
+      Meals &amp; Training
+    </a>
+    <button id="status" type="button" data-act="status" aria-label="同步与设置">连接中</button>
+  </header>
+  <main class="shell" id="app" aria-busy="true">
+    <section class="welcome card">
+      <img alt="" width="52" height="52" src="/app/meals/icon-192.png">
+      <h1>正在读取计划…</h1>
+      <p>从飞牛 NAS 获取最新记录</p>
+      <noscript>请打开 JavaScript 后重新加载此页。</noscript>
+    </section>
+  </main>
+  <nav id="tabs" aria-label="主导航" hidden></nav>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+</body>
+</html>

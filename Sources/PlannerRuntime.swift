@@ -33,6 +33,14 @@ final class PlannerRuntime {
     let calendar = CalendarStore()
     let forecast = ForecastStore()
     let notifications = TrainingNotifications()
+    let pantry = PantryStore()
+    let coffee = CoffeeStore()
+    let nutrition = NutritionProfileStore()
+    @ObservationIgnored lazy var sync = PlannerSync(stores: NASStores(
+        calendar: calendar, pantry: pantry, coffee: coffee, nutrition: nutrition,
+        forecast: { [forecast] in (forecast.latestForecasts, forecast.updatedAt) },
+        onReceive: { [weak self] in self?.syncNotifications() }
+    ))
 
     private(set) var loginStatus = SMAppService.mainApp.status
     private(set) var loginProblem: String?
@@ -47,6 +55,7 @@ final class PlannerRuntime {
     @ObservationIgnored private var plannerWindowIsOpen = false
     @ObservationIgnored private var plannerWindowObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var syncTimer: Timer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var timeZoneObserver: NSObjectProtocol?
 
@@ -65,9 +74,21 @@ final class PlannerRuntime {
         timer.tolerance = 10
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        let syncTimer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sync.poll(active: NSApp.isActive) }
+        }
+        syncTimer.tolerance = 3
+        RunLoop.main.add(syncTimer, forMode: .common)
+        self.syncTimer = syncTimer
+        sync.poll(active: NSApp.isActive, force: true)
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in Task { @MainActor in self?.refresh() } }
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refresh()
+                self?.sync.poll(active: NSApp.isActive, force: true)
+            }
+        }
         timeZoneObserver = NotificationCenter.default.addObserver(
             forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main
         ) { [weak self] _ in Task { @MainActor in self?.refresh() } }
@@ -174,7 +195,10 @@ final class MealTrainingDelegate: NSObject, NSApplicationDelegate, UNUserNotific
         runtime.start()
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { runtime.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        runtime.refresh()
+        runtime.sync.poll(active: true, force: true)
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
