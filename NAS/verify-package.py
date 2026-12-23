@@ -15,7 +15,7 @@ OUTER = CONFIG | {'manifest', 'ICON.PNG', 'ICON_256.PNG', 'wizard/install', 'cmd
 OUTER |= {'cmd/' + op + '_' + when for op in ('config', 'install', 'uninstall', 'upgrade')
           for when in ('init', 'callback')}
 INNER = {'planner', 'mealsd', 'ui/config', 'ui/images/icon_64.png', 'ui/images/icon_256.png'}
-INNER |= {'www/' + n for n in ('index.html', 'style.css', 'app.js', 'sw.js',
+INNER |= {'www/' + n for n in ('index.html', 'style.css', 'app.js', 'recovery.js', 'sw.js',
                                'manifest.webmanifest', 'bridge.html', 'icon-192.png', 'icon-512.png')}
 INNER |= {f"www/apple-touch-icon-{size}.png" for size in (120, 152, 167, 180)}
 

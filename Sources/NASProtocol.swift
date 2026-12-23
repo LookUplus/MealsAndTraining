@@ -65,6 +65,7 @@ struct NASUpload: Encodable {
 protocol NASTransport: AnyObject {
     func read(after revision: Int?) async throws -> NASRemote?
     func write(_ upload: NASUpload) async throws -> NASRemote
+    func recoverLogin() async throws
 }
 
 /// The revision and the hash must describe one acknowledged document. Forecasts flow only from

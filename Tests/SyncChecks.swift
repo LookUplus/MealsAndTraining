@@ -6,6 +6,10 @@ struct SyncChecks {
     private final class FakeNAS: NASTransport {
         var remote = NASRemote(revision: 0, updatedAt: 0, document: nil)
         var readFailure: NASFailure?
+        var onRecover: (() throws -> Void)?
+        var lostWriteResponse = false
+        var recoveries = 0
+        var lastReadRevision: Int?
         var beforeReadReturns: (() -> Void)?
         var beforeWriteReturns: (() -> Void)?
         var writeCollision: SyncDocument?
@@ -19,10 +23,17 @@ struct SyncChecks {
 
         func read(after revision: Int?) async throws -> NASRemote? {
             reads += 1
+            lastReadRevision = revision
             if let readFailure { throw readFailure }
             beforeReadReturns?()
             beforeReadReturns = nil
             return revision == remote.revision ? nil : remote
+        }
+
+        func recoverLogin() async throws {
+            recoveries += 1
+            guard let onRecover else { throw NASFailure.login }
+            try onRecover()
         }
 
         func write(_ upload: NASUpload) async throws -> NASRemote {
@@ -33,6 +44,10 @@ struct SyncChecks {
             guard upload.revision == remote.revision else { throw NASFailure.changed }
             writes += 1
             edit(upload.document)
+            if lostWriteResponse {
+                lostWriteResponse = false
+                throw NASFailure.login
+            }
             beforeWriteReturns?()
             beforeWriteReturns = nil
             return remote
@@ -81,6 +96,11 @@ struct SyncChecks {
         try nutrition.save(NutritionProfile(age: 33, heightCM: 172, weightKG: 70, goalWeightKG: 65,
                                             equation: .male, activity: .moderate, goal: .lose))
         let sessionID = UUID()
+        api.readFailure = .login
+        sync.connect(to: address, storeID: sessionID, using: api)
+        try await settled(sync)
+        precondition(sync.issue == .login && api.recoveries == 0 && api.writes == 0)
+        api.readFailure = nil
         sync.connect(to: address, storeID: sessionID, using: api)
         try await settled(sync)
         precondition(api.writes == 1 && api.remote.document?.pantry.items.first?.grams == 400)
@@ -176,12 +196,47 @@ struct SyncChecks {
         sync.request(choice: .local)
         try await settled(sync)
         precondition(api.remote.document != nil && sync.conflict == nil)
+
+        // Checkpointed connections may refresh once. A lost POST response is
+        // reconciled by reading the committed plan, never repeating the write.
+        let beforeRecovery = api.writes
+        let beforeReads = api.reads
+        sync.loginWindowOpen = true
+        sync.poll(active: true, force: true)
+        precondition(!sync.busy && api.reads == beforeReads)
+        sync.loginWindowOpen = false
+        api.onRecover = { api.readFailure = nil }
+        api.readFailure = .login
+        sync.request(full: false)
+        try await settled(sync)
+        precondition(api.recoveries == 1 && api.reads == beforeReads + 2 && api.lastReadRevision == nil)
+        precondition(sync.issue == nil && api.writes == beforeRecovery)
+        api.lostWriteResponse = true
+        calendar.setMark(.sick, enabled: true, from: next, through: next)
+        sync.request()
+        try await settled(sync)
+        precondition(api.recoveries == 2 && sync.issue == nil && api.writes == beforeRecovery + 1)
+        precondition(sync.account?.checkpoint?.revision == api.remote.revision)
+
+        for failure in [NASFailure.denied, .unavailable] {
+            api.readFailure = failure
+            sync.request()
+            try await settled(sync)
+            precondition(api.recoveries == 2 && sync.issue == failure)
+            if failure == .denied {
+                sync.poll(active: true, force: true)
+                precondition(!sync.busy && sync.issue == .denied)
+            }
+        }
+        api.onRecover = {}
         api.readFailure = .login
         sync.request()
         try await settled(sync)
+        precondition(api.recoveries == 3 && sync.issue == .login)
         let reads = api.reads
         sync.poll(active: true, force: true)
-        precondition(sync.issue == .login && api.reads == reads)
+        precondition(!sync.busy && sync.issue == .login && api.reads == reads)
+        api.onRecover = nil
         api.readFailure = nil
         sync.connect(to: address, storeID: sessionID, using: api)
         try await settled(sync)
@@ -201,7 +256,13 @@ struct SyncChecks {
         reconnect.request(choice: .remote)
         try await settled(reconnect)
         precondition(reconnect.conflict == nil && pantry.state.items.first?.grams == 400)
-        reconnect.disconnect()
+        let previousReads = api.reads
+        api.readFailure = .login
+        api.onRecover = { reconnect.disconnect() }
+        reconnect.request()
+        try await settled(reconnect)
+        precondition(reconnect.account == nil && api.reads == previousReads + 1)
+        api.onRecover = nil
         sync.disconnect()
         precondition(sync.account == nil && pantry.state.items.first?.grams == 400)
         for _ in 0..<12 { try archive.save(phone, source: "Mac") }

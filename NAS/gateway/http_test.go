@@ -186,3 +186,25 @@ func TestSync(t *testing.T) {
 		t.Fatal("corrupt file ignored")
 	}
 }
+
+func TestAccessCheck(t *testing.T) {
+	// No store, snapshot or planner access should be needed.
+	handler := &api{s: &store{owner: "4567"}}
+	for _, test := range []struct {
+		client, uid, verb string
+		code              int
+	}{
+		{"macos", "4567", "GET", 200}, {"mobile", "4567", "GET", 200},
+		{"mobile", "", "GET", 403}, {"macos", "1234", "GET", 403},
+		{"", "4567", "GET", 403}, {"other", "4567", "GET", 403},
+		{"mobile", "4567", "POST", 405}, {"macos", "4567", "POST", 405},
+	} {
+		res := submit(handler, "/api/access", test.verb, test.client, test.uid, nil)
+		if res.Code != test.code || !strings.Contains(res.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("%+v: got %v", test, res.Code)
+		}
+		if test.code == 200 && strings.TrimSpace(res.Body.String()) != `{"ready":true}` {
+			t.Fatal("Access check should not disclose data")
+		}
+	}
+}

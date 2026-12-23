@@ -53,10 +53,14 @@ struct NASSyncView: View {
         .background(Theme.canvas)
         .frame(minWidth: 470, minHeight: 412)
         .sheet(item: $login) { signIn in
-            SignInView(session: signIn, reconnect: sync.account != nil) {
+            SignInView(session: signIn) {
+                guard login?.bridge === signIn.bridge else { return }
                 login = nil
+                guard !signIn.reconnect || sync.account?.storeID == signIn.id else { return }
                 sync.connect(to: signIn.bridge.address, storeID: signIn.id, using: signIn.bridge)
             }
+            .onAppear { sync.loginWindowOpen = true }
+            .onDisappear { sync.loginWindowOpen = false }
         }
         .alert(item: $prompt) { action in
             Alert(title: Text(action.title), message: Text(action.detail),
@@ -219,11 +223,13 @@ struct NASSyncView: View {
 @MainActor
 private struct SignIn: Identifiable {
     let id: UUID
+    let reconnect: Bool
     let bridge: NASWebBridge
     let page: WKWebView
 
     init(_ address: NASAddress, id: UUID? = nil) {
         self.id = id ?? UUID()
+        reconnect = id != nil
         bridge = NASWebBridge(address: address, storeID: self.id)
         page = bridge.loginPage()
     }
@@ -231,9 +237,40 @@ private struct SignIn: Identifiable {
 
 private struct SignInView: View {
     let session: SignIn
-    let reconnect: Bool
     let complete: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var finished = false
+    @State private var notice: String?
+
+    private func finish(_ connect: Bool) {
+        guard !finished else { return }
+        finished = true
+        session.page.stopLoading()
+        session.bridge.cancel(clearWebsiteData: !connect && !session.reconnect)
+        if connect { complete() } else { dismiss() }
+    }
+
+    private func monitorLogin() async {
+        guard session.reconnect else { return }
+        for _ in 0..<60 {
+            do {
+                try await Task.sleep(for: .seconds(2))
+                guard !finished else { return }
+                try await session.bridge.verifyAccess()
+                guard !Task.isCancelled else { return }
+                finish(true)
+                return
+            } catch is CancellationError {
+                return
+            } catch NASFailure.login {
+                continue
+            } catch {
+                notice = (error as? NASFailure ?? .unavailable).message
+                return
+            }
+        }
+        notice = "登录后请点「已登录，继续同步」。"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -243,23 +280,18 @@ private struct SignInView: View {
                     .foregroundStyle(Theme.ink)
                 Spacer()
                 Button("重新加载") { session.page.reload() }.plannerButton()
-                Button("取消") {
-                    session.page.stopLoading()
-                    if !reconnect { session.bridge.cancel(clearWebsiteData: true) }
-                    dismiss()
-                }.plannerButton()
+                Button("取消") { finish(false) }.plannerButton()
             }
             LoginPage(view: session.page)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-            Text("请在上方飞牛页面登录本人的账号。启用后，资料、库存、用餐记录和日历会同步到此 NAS。NAS 保留上一版，Mac 替换计划前会备份。")
+            Text(session.reconnect
+                 ? (notice ?? "请登录原来的飞牛账号。确认能访问餐单后，窗口会自动关闭并继续同步。")
+                 : "请在上方飞牛页面登录本人的账号。启用后，资料、库存、用餐记录和日历会同步到此 NAS。NAS 保留上一版，Mac 替换计划前会备份。")
                 .font(.callout).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button(reconnect ? "已登录，继续同步" : "已登录，启用同步") {
-                    session.page.stopLoading()
-                    complete()
-                }
+                Button(session.reconnect ? "已登录，继续同步" : "已登录，启用同步") { finish(true) }
                 .plannerButton(prominent: true)
             }
         }
@@ -267,6 +299,12 @@ private struct SignInView: View {
         .frame(width: 810, height: 570)
         .background(Theme.canvas)
         .interactiveDismissDisabled()
+        .task { await monitorLogin() }
+        .onDisappear {
+            guard !finished else { return }
+            session.page.stopLoading()
+            session.bridge.cancel(clearWebsiteData: !session.reconnect)
+        }
     }
 }
 

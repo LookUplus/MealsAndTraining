@@ -6,8 +6,13 @@ root="$(mktemp -d "${TMPDIR:-/tmp}/mt-integration.XXXXXXXX")"
 trap 'rm -rf -- "$root"' EXIT
 src="${MEALS_SOURCE:-..}/Sources"
 # Only the test copy accepts the randomly allocated httptest loopback origin.
-sed -e 's/^        origin = url$/        origin = URL(string: CommandLine.arguments[1] + "\/") ?? url/' "$src/NASProtocol.swift" > "$root/LocalProtocol.swift"
-grep -q 'origin = URL(string: CommandLine.arguments' "$root/LocalProtocol.swift"
+sed -e 's/^        origin = url$/        guard let local = SyncIntegration.loopback(for: url) else { return nil }; origin = local/' \
+    -e 's/url.scheme == "https"/url.scheme == origin.scheme/' \
+    -e 's/(url.port == nil || url.port == 443)/url.port == origin.port/' \
+    "$src/NASProtocol.swift" > "$root/LocalProtocol.swift"
+grep -q 'origin = local' "$root/LocalProtocol.swift"
+grep -q 'url.scheme == origin.scheme' "$root/LocalProtocol.swift"
+grep -q 'url.port == origin.port' "$root/LocalProtocol.swift"
 sed 's/WKWebsiteDataStore(forIdentifier: storeID)/WKWebsiteDataStore.nonPersistent()/' "$src/NASWebBridge.swift" > "$root/Transport.swift"
 sources=()
 for n in PlanDay Meals TrainingPlan EveningForecast FoodCatalog PantryPlan CoffeePlan DayDetails LateSnack MealAlternatives NutritionProfile PersonalMealPlan SyncDocument; do sources+=("$src/$n.swift"); done

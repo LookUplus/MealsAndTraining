@@ -30,8 +30,9 @@ func routes(s *store, root string) (*api, error) {
 	for name, kind := range map[string]string{
 		"index.html": "text/html; charset=utf-8", "bridge.html": "text/html; charset=utf-8",
 		"style.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
-		"sw.js": "text/javascript; charset=utf-8", "manifest.webmanifest": "application/manifest+json",
-		"icon-192.png": "image/png", "icon-512.png": "image/png",
+		"sw.js": "text/javascript; charset=utf-8", "recovery.js": "text/javascript; charset=utf-8",
+		"manifest.webmanifest": "application/manifest+json",
+		"icon-192.png":         "image/png", "icon-512.png": "image/png",
 		"apple-touch-icon-120.png": "image/png", "apple-touch-icon-152.png": "image/png",
 		"apple-touch-icon-167.png": "image/png", "apple-touch-icon-180.png": "image/png",
 	} {
@@ -58,7 +59,7 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; frame-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'")
 	uid := r.Header.Values("X-Trim-Userid")
 	if len(uid) != 1 || uid[0] != a.s.owner {
 		fail(w, 403, "请使用获准的飞牛账号登录。")
@@ -89,6 +90,10 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/api/sync":
 		client = "macos"
+	case "/api/access":
+		if r.Header.Get("X-Meals-Client") == "macos" {
+			client = "macos"
+		}
 	case "/api/revision", "/api/day":
 	default:
 		fail(w, 404, "页面不存在。")
@@ -102,8 +107,14 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	change := r.Method == "POST"
-	if (r.Method != "GET" && !change) || (change && path == "/api/revision") {
+	if (r.Method != "GET" && !change) || (change && (path == "/api/revision" || path == "/api/access")) {
 		fail(w, 405, "不支持该操作。")
+		return
+	}
+	// Only the gateway-approved owner reaches this read-only check. Do not
+	// load the user's document while either client is verifying its session.
+	if path == "/api/access" {
+		respond(w, http.StatusOK, map[string]bool{"ready": true})
 		return
 	}
 	snap := a.s.snapshot()

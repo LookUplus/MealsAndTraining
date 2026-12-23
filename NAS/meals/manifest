@@ -1,5 +1,5 @@
 appname               = meals
-version               = 1.0.1
+version               = 1.0.2
 display_name          = Meals & Training
 desc                  = 个人饮食与训练计划，支持移动浏览器和 Mac 双向同步。仅限安装时指定的飞牛用户。
 platform              = x86

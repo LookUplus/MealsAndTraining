@@ -122,13 +122,16 @@ final class PlannerSync {
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var nextPoll = Date.distantPast
+    @ObservationIgnored private var nextLoginCheck = Date.distantPast
+    @ObservationIgnored var loginWindowOpen = false
     @ObservationIgnored private var generation = UUID()
 
     var address: NASAddress? { account.flatMap { NASAddress($0.host) } }
 
     var status: String {
         if busy { return "正在同步…" }
-        if issue == .login || issue == .denied { return "请登录飞牛" }
+        if issue == .login { return "请登录飞牛" }
+        if issue == .denied { return "飞牛账号无访问权限" }
         if issue != nil { return "同步未完成" }
         if conflict != nil { return "需要选择版本" }
         if pending { return "更改待同步" }
@@ -189,7 +192,10 @@ final class PlannerSync {
 
     /// Called by the application delegate even when no planner window is open.
     func poll(active: Bool, force: Bool = false) {
-        guard account != nil, !busy, issue != .login, issue != .denied, conflict == nil else { return }
+        guard let account, !busy, !loginWindowOpen, issue != .denied, conflict == nil else { return }
+        if issue == .login {
+            guard account.checkpoint != nil, active, Date() >= nextLoginCheck else { return }
+        }
         guard force || Date() >= nextPoll else { return }
         nextPoll = Date().addingTimeInterval(active ? 18 : 58)
         request(full: force)
@@ -240,16 +246,28 @@ final class PlannerSync {
                 }
             }
             do {
-                do {
-                    try await synchronize(transport, token: token, full: full, choice: choice)
-                } catch NASFailure.changed {
-                    // The POST lost a compare-and-swap race. Discard any earlier resolution and
-                    // compare the new remote snapshot with the latest local edits again.
-                    try await synchronize(transport, token: token, full: true, choice: nil)
+                var mayRecover = account.checkpoint != nil
+                var mayReconcile = true
+                var first = true
+                while generation == token {
+                    do {
+                        try await synchronize(transport, token: token, full: first ? full : true,
+                                              choice: first ? choice : nil)
+                        return
+                    } catch NASFailure.changed where mayReconcile {
+                        mayReconcile = false
+                    } catch NASFailure.login where mayRecover && generation == token {
+                        mayRecover = false
+                        try await transport.recoverLogin()
+                    }
+                    // A lost reply can hide an accepted write. Never replay the POST
+                    // or a previous conflict choice. Re-read and compare both plans.
+                    first = false
                 }
             } catch {
                 guard generation == token else { return }
                 issue = error as? NASFailure ?? .invalid
+                if issue == .login { nextLoginCheck = Date().addingTimeInterval(300) }
             }
         }
     }

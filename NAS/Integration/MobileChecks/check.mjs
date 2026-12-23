@@ -18,16 +18,34 @@ accessSync(engine, constants.X_OK);
 
 const today = '2026-05-11';
 const writes = [];
+let homes=0, posts=0, autoLogin=false, deny=false, gatewayDown=false;
 let document = JSON.parse(readFileSync(join(project, 'engine/Tests/example.json')));
 let origin, revision = 0, fail = false, auth = true;
 const server = createServer(async (req, res) => {
   if ('http://' + req.headers.host !== origin) return res.writeHead(403).end();
   const url = new URL(req.url, origin);
   const path = url.pathname.replace(/^\/app\/meals\//, '');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; connect-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; connect-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self'; frame-src 'self'; manifest-src 'self'; img-src 'self' data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'");
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Cache-Control', 'private, no-store');
-  if (!auth) return res.end('invalid token');
+  if (req.method==='POST') posts++;
+  if (url.pathname==='/') {
+    homes++;
+    res.setHeader('Content-Type','text/html');
+    return res.end(autoLogin ? '<script src="/refresh-fixture.js"></script>' : '<p>Fixture sign-in</p>');
+  }
+  if (url.pathname==='/refresh-fixture.js') {
+    res.setHeader('Content-Type','text/javascript');
+    return res.end('fetch("/fixture-session")');
+  }
+  if (url.pathname==='/fixture-session') { auth=true; return res.end('ok'); }
+  if (gatewayDown) return res.writeHead(503).end();
+  if (deny) return res.writeHead(403).end();
+  if (!auth) return res.writeHead(200,{'Content-Type':'text/plain'}).end('invalid token');
+  if (path==='api/access') {
+    if(req.method!=='GET'||req.headers['x-meals-client']!=='mobile') return res.writeHead(403).end();
+    return res.writeHead(200,{'Content-Type':'application/json'}).end('{"ready":true}');
+  }
   if (path === 'api/day' || path === 'api/revision') {
     if (fail) return res.writeHead(503).end();
     if (req.headers['x-meals-client'] !== 'mobile') return res.writeHead(403).end();
@@ -104,12 +122,12 @@ async function js(expression) {
   if (response.exceptionDetails) throw Error(response.exceptionDetails.exception.description);
   return response.result.value;
 }
-async function until(predicate) {
-  for (let i = 0; i < 120; i++) {
+async function until(predicate, tries=120) {
+  for (let i = 0; i < tries; i++) {
     if (await js(predicate)) return;
     await wait(50);
   }
-  throw new Error('Timed out waiting for ' + predicate);
+  throw new Error('Timed out waiting for ' + predicate+' · '+await js('document.body.innerText.slice(0,135)')+' '+JSON.stringify(errors));
 }
 async function viewport(width, dark=false) {
   await cdp('Emulation.setDeviceMetricsOverride', {width,height:840,deviceScaleFactor:1,mobile:true});
@@ -229,11 +247,80 @@ try {
   await act('defer');
   assert.match(await modal(),/这次操作没有保存/);
   await act('close');
+  // Once a worker controls the page, even a plain gateway error on a fresh
+  // navigation should provide a usable recovery path.
+  await until('!!navigator.serviceWorker?.controller');
+  const cold = async suffix => {
+    await cdp('Page.navigate',{url:origin+'/app/meals/'+suffix});
+    await until('!!document.getElementById("recovery-title") && !document.getElementById("status")');
+    assert.doesNotMatch(await js('document.body.innerText'),/invalid token/i);
+  };
+  const restored = () => until('document.querySelector("#status")?.dataset.state==="ok" && !document.querySelector("#nas-login")');
+  const attempt = async name => {
+    await until('!!document.querySelector("#'+name+'")');
+    await js('document.querySelector("#'+name+'").click()');
+  };
+  const before = writes.length;
   auth=false;
   await act('status');
   await act('reload');
-  assert.match(await js('document.body.innerText'),/请先登录飞牛/);
+  await until('!!document.querySelector("#nas-login iframe")');
   assert.equal(await js('!!document.querySelector("#first")'),false);
+  await attempt('sign-in');
+  assert.equal(await js('document.querySelector("#nas-login").open'),true);
+  assert.equal(await js('document.querySelector("iframe").src'),origin+'/');
+  auth=true;
+  await attempt('check-login');
+  await restored();
+  console.log('PASS interactive re-login in the same window');
+  auth=false; autoLogin=true;
+  await act('status');
+  await act('reload');
+  await restored();
+  const beforeCold=homes;
+  auth=false;
+  await cold('?launch');
+  await restored();
+  assert.equal(homes,beforeCold+1);
+  const postStart = posts;
+  await act('tab','[data-tab=plan]');
+  await until('document.querySelector("[data-act=confirm]") != null');
+  auth=false;
+  await act('confirm');
+  await restored();
+  assert.equal(posts,postStart+1);
+  assert.equal(writes.length,before);
+  assert.match(await js('document.querySelector("#notice").textContent'),/核对/);
+  console.log('PASS automatic warm and cold renewal without replaying a write');
+  const beforeDenied=homes;
+  auth=false; autoLogin=false; deny=true;
+  await cold('index.html');
+  await until('document.body.innerText.includes("没有访问权限")');
+  assert.equal(homes,beforeDenied);
+  assert.equal(await js('document.querySelector("iframe")'),null);
+  deny=false; auth=true;
+  await attempt('recheck');
+  await restored();
+  auth=false;
+  await cold('');
+  await until('document.querySelector("#recovery-title")?.textContent.includes("登录")',240);
+  assert.equal(await js('document.querySelector("iframe")'),null);
+  assert.equal(homes,beforeDenied+1);
+  for (const w of [320,390,820]) {
+    await viewport(w,w===820);
+    assert.equal(await js('document.documentElement.scrollWidth'),w);
+  }
+  auth=true;
+  await attempt('recheck');
+  await restored();
+  gatewayDown=true;
+  await cold('');
+  assert.match(await js('document.body.innerText'),/暂时连不上 NAS/);
+  gatewayDown=false;
+  await attempt('recheck');
+  await restored();
+  assert.deepEqual(await js('caches.keys()'),[]);
+  console.log('PASS expired, denied and offline recovery boundaries, no response caches');
   assert.deepEqual(writes,['weather','weather','location','ruofan','ruofan','swap','restore','confirm','confirm','snack','undoSnack','undo','coffee','profile','sick','away','away','saveItem','saveItem']);
   assert.deepEqual(errors,[]);
   console.log('PASS · 5 widths × 2 colors · '+writes.length+' planner actions · offline, conflict & session expiry');

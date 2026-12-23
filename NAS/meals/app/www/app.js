@@ -2,6 +2,8 @@
 
 (() => {
 const base = '/app/meals/';
+let recovering = false;
+let workerState = '正在准备';
 const qs = selector => document.querySelector(selector);
 const app = qs('#app'), statusButton = qs('#status'), tabs = qs('#tabs');
 const sheet = qs('#sheet'), notice = qs('#notice');
@@ -320,6 +322,9 @@ function settingsSheet() {
     <button class="btn quiet wide" type="button" data-act="reload">${icon('refresh',17)}重新同步</button></section>
     ${view?line('profile','goal','饮食目标',targetText()):''}
     <p class="muted">${standalone?'已在桌面独立窗口打开。':'可在浏览器菜单中选择「添加到主屏幕」。'}手机操作直接保存在 NAS，离线时无法提交。Mac 重新联网并打开同步后可获取最新记录。</p>
+    <section class="panel"><h3>登录恢复</h3>
+    <p>主屏幕启动保护 · <span id="worker-state">${workerState}</span></p>
+    <p>连接失效时会在当前窗口尝试恢复。若需要验证，请在此窗口登录飞牛。Safari 与独立主屏幕窗口的登录状态可能不同。</p></section>
     <a class="link" href="/" target="_blank" rel="noopener noreferrer">飞牛首页 ${icon('arrow',16)}</a>`);
 }
 
@@ -567,7 +572,9 @@ async function request(route,payload,signal) {
     headers,cache:'no-store',credentials:'same-origin',redirect:'manual',signal
   });
   const text=await response.text();
-  if(response.type==='opaqueredirect'||[401,403].includes(response.status)||text.trim()==='invalid token')
+  if(response.status===403) throw new SyncError('denied');
+  if(response.type==='opaqueredirect'||response.status===401||text.trim().toLowerCase()==='invalid token'||
+     (response.ok && response.headers.get('content-type')?.includes('text/html')))
     throw new SyncError('auth');
   if(response.status===409) throw new SyncError('conflict');
   let result;
@@ -588,10 +595,29 @@ function validView(v) {
 }
 
 function showProblem(error,writing=false) {
-  if(error.kind==='auth') {
+  if(error.kind==='auth' || error.kind==='denied') {
     closeSheet();
+    clearTimeout(msgTimer);
+    notice.textContent='';
     view=null; rev=-1; basketFilter=''; checkedAt=null; savedAt=null;
-    showStatus('auth'); render();
+    showStatus('auth');
+    drawTabs();
+    if (typeof recoverSession !== 'function') { render(); return; }
+    recovering=true;
+    statusButton.hidden=true;
+    app.classList.remove('compact');
+    app.replaceChildren();
+    document.title='重新连接 · Meals & Training';
+    if (typeof CSSStyleSheet !== 'undefined' && CSSStyleSheet.prototype.replaceSync) {
+      const css = new CSSStyleSheet();
+      css.replaceSync(recoveryStyles);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
+    }
+    recoverSession(app, error.kind==='denied'?'denied':'login', () => {
+      // Never re-submit an interrupted action, even if the session recovers.
+      if (writing) history.replaceState(null,'',base+'#check-last-action');
+      location.reload();
+    }, writing);
     return;
   }
   const problem=error.kind==='invalid'?error.message:
@@ -607,7 +633,7 @@ function showProblem(error,writing=false) {
 
 let pollAbort=null;
 async function loadDay(date,scroll=false,action=null,message='',background=false) {
-  if(pending || (background&&sheet.open)) return;
+  if(recovering || pending || (background&&sheet.open)) return;
   pollAbort?.abort();
   pending=true;
   const controller=new AbortController();
@@ -637,12 +663,16 @@ async function loadDay(date,scroll=false,action=null,message='',background=false
     closeSheet();
     rev=result.revision; savedAt=result.updatedAt; checkedAt=loadedAt=Date.now(); view=result.view;
     waitingRefresh=false;
+    try { sessionStorage.removeItem('meals.lastReconnect'); } catch {}
     showStatus(view?'ok':'empty');
     render();
     if(scroll||prev!==view?.day) window.scrollTo(0,0); else window.scrollTo(0,oldY);
     if(inConflict) {
       showSheet('记录已在其他设备上更改',`<p class="description">这次操作没有保存。已载入最新计划，请核对后重新操作。</p>
         <button class="btn primary wide" type="button" data-act="close">查看最新记录</button>`);
+    } else if(location.hash==='#check-last-action') {
+      history.replaceState(null,'',base);
+      toast('已重新连接。请核对刚才的修改，避免重复记录。');
     } else if(message) toast(message);
     if(oldFocus?.isConnected && !sheet.open) oldFocus.focus({preventScroll:true});
   } catch(error) {
@@ -663,7 +693,7 @@ function save(action,message) {
 }
 
 async function refresh() {
-  if(document.hidden||sheet.open||document.activeElement===qs('#filter')) return;
+  if(recovering||document.hidden||sheet.open||document.activeElement===qs('#filter')) return;
   if(pending) { wakePending=true; return; }
   if(!view) return loadDay(undefined,false,null,'',true);
   if(pollAbort) return;
@@ -682,7 +712,7 @@ async function refresh() {
     }
   } catch(error) {
     if(!pending&&!sheet.open&&!controller.signal.aborted) {
-      if(error.kind==='auth') showProblem(error); else showStatus('offline');
+      if(error.kind==='auth'||error.kind==='denied') showProblem(error); else showStatus('offline');
     } else if(controller.signal.aborted&&!pending&&!sheet.open&&pollAbort===controller) showStatus('offline');
   } finally {
     clearTimeout(timer);
@@ -694,9 +724,17 @@ window.addEventListener('online',refresh);
 window.addEventListener('offline',()=>{if(!pending) showStatus('offline');});
 window.addEventListener('pageshow',event=>{if(event.persisted) refresh();});
 setInterval(refresh,30000);
-if(window.isSecureContext && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register(base+'sw.js',{scope:base}).catch(()=>{});
+function workerStatus() {
+  const active = window.isSecureContext && navigator.serviceWorker?.controller;
+  workerState = active?.scriptURL===location.origin+base+'sw.js' ? '已启用' : '未就绪，请联网刷新';
+  const state=qs('#worker-state');
+  if(state) state.textContent=workerState;
 }
+if(window.isSecureContext && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange',workerStatus);
+  navigator.serviceWorker.register(base+'sw.js',{scope:base,updateViaCache:'none'})
+    .then(workerStatus,workerStatus);
+} else workerState='当前浏览器不支持';
 loadDay();
 })();
 
