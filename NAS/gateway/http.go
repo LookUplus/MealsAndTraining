@@ -32,6 +32,8 @@ func routes(s *store, root string) (*api, error) {
 		"style.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
 		"sw.js": "text/javascript; charset=utf-8", "manifest.webmanifest": "application/manifest+json",
 		"icon-192.png": "image/png", "icon-512.png": "image/png",
+		"apple-touch-icon-120.png": "image/png", "apple-touch-icon-152.png": "image/png",
+		"apple-touch-icon-167.png": "image/png", "apple-touch-icon-180.png": "image/png",
 	} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {

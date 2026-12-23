@@ -54,6 +54,18 @@ struct SyncIntegration {
             try png.write(to:URL(fileURLWithPath:args[3]+"/"+name+".png"))
         }
         try await waitFor("document.querySelector('[data-act=confirm][data-slot=first]')")
+        let icons = try await page.callAsyncJavaScript("""
+            const links = Array.from(document.querySelectorAll('link[rel=apple-touch-icon]'));
+            const readable = await Promise.all(links.map(async (link) => {
+                const img = new Image();
+                img.src = link.href;
+                await img.decode();
+                return [img.naturalWidth, img.naturalHeight].join('x') === link.sizes.value ? img.naturalWidth : -1;
+            }));
+            return readable.join(',');
+            """, arguments: [:], in: nil, contentWorld: .page) as? String
+        guard icons == "120,152,167,180" else { throw Failure.wrongValue("icons") }
+        print("PASS actual WebKit decoded 4 advertised touch icons at declared sizes")
         try await snap("today")
         let _ = try await page.evaluateJavaScript("document.querySelector('[data-act=confirm][data-slot=first]').click()")
         try await waitFor("document.querySelector('[data-act=undo][data-slot=first]')")

@@ -16,7 +16,7 @@
 
 ## 安装 Mac 版
 
-1. 从 [Releases](https://github.com/LookUplus/MealsAndTraining/releases/latest) 的 **Assets** 下载文件名以 `macOS-universal.zip` 结尾的安装包，也可以[直接下载 v1.18](https://github.com/LookUplus/MealsAndTraining/releases/download/v1.18/MealsAndTraining-v1.18-macOS-universal.zip)。支持 macOS 14 及以上，Apple 芯片和 Intel Mac 共用一个包。
+1. 从 [Releases](https://github.com/LookUplus/MealsAndTraining/releases/latest) 的 **Assets** 下载文件名以 `macOS-universal.zip` 结尾的安装包，也可以[直接下载 v1.18](https://github.com/LookUplus/MealsAndTraining/releases/download/v1.18.1/MealsAndTraining-v1.18-macOS-universal.zip)。支持 macOS 14 及以上，Apple 芯片和 Intel Mac 共用一个包。
 2. 解压，将 **Meals & Training** 拖进「应用程序」并打开。升级时先退出正在运行的旧版，再替换 App。本机已有的计划和记录会保留。
 3. 首次使用可直接看示例餐单，或打开「饮食目标」填写自己的资料。新安装没有预设个人档案、库存、用餐记录或 NAS 地址。
 
@@ -40,6 +40,8 @@ Mac 版使用本地签名，尚未经过 Apple 公证。可将下载文件的 SH
 
 > [!IMPORTANT]
 > 首次配置请看 **[飞牛安装与手机同步图文指南](NAS/README.md)**。配套的飞牛 FPK 是未签名的第三方安装包，供个人自托管测试，仅适用于 x86-64 飞牛 NAS 和一个指定用户。装包时填用户的数字 UID，Mac 连接时填设备的 FN ID。手机要扫「NAS 同步」里的二维码。
+
+**已使用飞牛服务的用户**可以[升级至 1.0.1](NAS/README.md#升级飞牛服务)。这次更新改善了 iPhone 和 iPad 从 Safari 添加到主屏幕后的图标边缘。Mac 版仍为 1.18，无需重新安装。
 
 配置完成后，可以[用明天的第一餐验证双向同步](NAS/README.md#验证双向同步)，无需确认吃完或扣减库存。
 

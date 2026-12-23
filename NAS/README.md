@@ -4,9 +4,9 @@
 
 将计划保存在自己的飞牛 NAS 上，Mac 和手机就能共用一份记录。比如在手机确认吃完，NAS 会按这餐的用量扣减库存，Mac 同步后就能看到新的剩余量。**首次配置需要 Mac。** 完成后，手机可独立访问在线的 NAS，Mac 可以关机。
 
-本指南对应 [Mac v1.18 和飞牛服务 v1.0.0](https://github.com/LookUplus/MealsAndTraining/releases/tag/v1.18)。服务供一个 NAS 本地用户在多台设备上使用。只想在同一 Wi-Fi 下看餐单，可以直接用[局域网只读查看](../README.md#同一局域网内只读查看)。
+本指南对应 [Mac v1.18 和飞牛服务 v1.0.1](https://github.com/LookUplus/MealsAndTraining/releases/tag/v1.18.1)。服务供一个 NAS 本地用户在多台设备上使用。只想在同一 Wi-Fi 下看餐单，可以直接用[局域网只读查看](../README.md#同一局域网内只读查看)。
 
-[准备账号和地址](#准备工作) → [安装飞牛服务](#安装飞牛服务) → [连接 Mac](#在-mac-上首次同步) → [添加手机](#在手机上打开) → [验证双向同步](#验证双向同步)
+[准备账号和地址](#准备工作) → [安装飞牛服务](#安装飞牛服务)（[已有旧版](#升级飞牛服务)） → [连接 Mac](#在-mac-上首次同步) → [添加手机](#在手机上打开) → [验证双向同步](#验证双向同步)
 
 ## 准备工作
 
@@ -44,20 +44,27 @@
 
 [飞牛对用户目录名的说明](https://help.fnnas.com/articles/v1/settings/sysrestore) · [查看原始路径](https://help.fnnas.com/articles/v1/file/team) · [管理员与普通用户权限](https://help.fnnas.com/articles/v1/contact/user-role)
 
+## 升级飞牛服务
+
+1. 先完成正在进行的同步。按[安装说明](#安装飞牛服务)的前两步下载并校验 `meals-1.0.1.fpk`。
+2. 在飞牛「应用中心 → 手动安装」中选择新包，确认向导显示将已有的 Meals & Training 从 1.0.0 升级到 1.0.1，再继续。升级会短暂中断同步。无需卸载旧版、重新指定 UID 或重装 Mac App。
+3. 确认应用中心显示 1.0.1 正在运行。打开原来的餐单网址，检查计划和库存。若 Mac 提示「请登录飞牛」，在「NAS 同步」里点「重新登录…」。
+4. 若 iPhone 或 iPad 仍显示旧图标，在这台设备上用 Safari 刷新餐单页，确认已同步，再点「共享 → 添加到主屏幕」。先确认新图标能打开计划，再移除旧图标。
+
 ## 安装飞牛服务
 
 > [!WARNING]
-> `meals-1.0.0.fpk` 是未签名的第三方自托管安装包。飞牛将[手动安装](https://developer.fnnas.com/docs/quick-started/test-application/)用于本地测试。SHA-256 可以核对文件内容，无法代替开发者签名。请先了解[飞牛签名机制](https://developer.fnnas.com/docs/quick-started/app-signing/)，确认信任来源且接受风险再继续。
+> `meals-1.0.1.fpk` 是未签名的第三方自托管安装包。飞牛将[手动安装](https://developer.fnnas.com/docs/quick-started/test-application/)用于本地测试。SHA-256 可以核对文件内容，无法代替开发者签名。请先了解[飞牛签名机制](https://developer.fnnas.com/docs/quick-started/app-signing/)，确认信任来源且接受风险再继续。
 
-1. 在 Mac 上从 [v1.18 发布页](https://github.com/LookUplus/MealsAndTraining/releases/tag/v1.18) 的 **Assets** 下载 [meals-1.0.0.fpk](https://github.com/LookUplus/MealsAndTraining/releases/download/v1.18/meals-1.0.0.fpk)。保留 `.fpk` 文件，无需解压。`Source code` 是源码。
-2. 下载完成后，打开 Mac 的「终端」。如果文件保存在默认的「下载」文件夹且文件名未变，可复制下面两行一起运行。这条命令使用 v1.18 发布页中 **FPK 对应的 SHA-256**。
+1. 在 Mac 上从 [v1.18.1 发布页](https://github.com/LookUplus/MealsAndTraining/releases/tag/v1.18.1) 的 **Assets** 下载 [meals-1.0.1.fpk](https://github.com/LookUplus/MealsAndTraining/releases/download/v1.18.1/meals-1.0.1.fpk)。保留 `.fpk` 文件，无需解压。`Source code` 是源码。
+2. 下载完成后，打开 Mac 的「终端」。如果文件保存在默认的「下载」文件夹且文件名未变，可复制下面两行一起运行。这条命令使用 v1.18.1 发布页中 **FPK 对应的 SHA-256**。
 
    ```sh
    cd "$HOME/Downloads" && \
-     printf '%s\n' '1080306a58dbb095c26a23497eaa5b06bbfeb179c60f626a37e315c74294194c  meals-1.0.0.fpk' | shasum -a 256 -c -
+     printf '%s\n' '00af4943df2d66d5bb976d8ba610875f15fad94bc15e2c7fa004bc295590d377  meals-1.0.1.fpk' | shasum -a 256 -c -
    ```
 
-   应看到 `meals-1.0.0.fpk: OK`。找不到文件时先核对保存位置和文件名。若校验不一致，请停止安装。
+   应看到 `meals-1.0.1.fpk: OK`。找不到文件时先核对保存位置和文件名。若校验不一致，请停止安装。
 
 3. 管理员打开飞牛网页桌面的「应用中心 → 手动安装」，选择刚核对过的 FPK。按向导确认安装位置。遇到未签名提示时，先核对应用名称和版本。如果提示校验失败或无法校验，请停下并查看[常见问题](#常见问题)。
 4. 进入「限制访问范围」后，在「允许访问的飞牛用户 UID（数字）」一栏填入刚才核实的 UID。确认无误后完成安装并启动服务。
@@ -94,9 +101,9 @@
 | 浏览器 | 添加到主屏幕 |
 | --- | --- |
 | [Android Chrome](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=zh-Hans) | 打开右上角菜单，按版本选择「安装并创建快捷方式」「安装应用」或「添加到主屏幕」，按提示确认 |
-| [iPhone Safari](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios) | 点「共享 → 添加到主屏幕 → 添加」。没有该选项时，可在「编辑操作」里添加 |
+| [iPhone 和 iPad Safari](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios) | 点「共享 → 添加到主屏幕 → 添加」。没有该选项时，可在「编辑操作」里添加 |
 
-关闭浏览器页面，从主屏幕重新打开一次。若独立窗口要求重新登录，请在该窗口完成飞牛验证并返回计划。添加另一台手机或平板时，重复本节即可。
+关闭浏览器页面，从主屏幕重新打开一次。若独立窗口要求重新登录，请在该窗口完成飞牛验证并返回计划。每台手机或平板都可以扫同一个二维码，分别在各自的浏览器里登录同一个飞牛本地账号。
 
 > 二维码指向自己的 NAS 地址，不带登录凭据。请勿公开二维码或带个人域名的截图。Mac「局域网查看」的二维码只用于同网只读访问。
 
@@ -175,7 +182,9 @@
 
 下列命令在本目录执行。Mac 和 NAS 共用上级目录的 Swift 排餐代码。构建 Linux x86-64 安装包需要 Swift.org 的 macOS 工具链和配套的静态 Linux SDK、Go 1.24 或更高版本、fnpack 和 Python 3.9 或更高版本。已验证的工具组合包括 Swift 6.4.4、Go 1.27.5、fnpack 1.3.4。
 
-将 `SWIFT_LINUX_BIN` 指向 Swift 工具链的 `usr/bin`，将 `SWIFT_LINUX_SDK` 指向静态 SDK 的 `musl-1.2.5.sdk/x86_64`，再运行 `./build-nas.sh`。脚本比对两层归档内的文件，清除归档中的构建账号信息，并核验生成的 `meals-1.0.0.fpk`。不要分发 `meals/` 内带构建者元数据的中间包。自行构建时请以实际输出的指纹为准。
+将 `SWIFT_LINUX_BIN` 指向 Swift 工具链的 `usr/bin`，将 `SWIFT_LINUX_SDK` 指向静态 SDK 的 `musl-1.2.5.sdk/x86_64`，再运行 `./build-nas.sh`。脚本比对两层归档内的文件，清除归档中的构建账号信息，并核验生成的 `meals-<版本号>.fpk`。不要分发 `meals/` 内带构建者元数据的中间包。自行构建时请以实际输出的指纹为准。
+
+Safari 主屏幕图标已随源码提供。若修改了图案，可在 macOS 上运行 `swift ../Tools/DrawIconLayers.swift --apple-touch meals/app/www` 重新生成。请保留不透明的方形底图，圆角由系统处理。
 
 ## 隔离测试
 
