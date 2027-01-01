@@ -107,15 +107,11 @@ struct PlannerSettings: View {
                 section("后台运行", icon: "menubar.rectangle") {
                     Text("图标显示位置")
                         .font(.callout.weight(.medium))
-                    Picker("图标显示位置", selection: Binding(get: { runtime.iconPlacement },
-                                                             set: { runtime.setIconPlacement($0) })) {
-                        ForEach(AppIconPlacement.allCases) { placement in
-                            Text(placement.title).tag(placement)
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel("图标显示位置")
-                    .pickerStyle(.segmented)
+                    PlannerSegments("图标显示位置",
+                                    options: Array(AppIconPlacement.allCases),
+                                    selection: Binding(get: { runtime.iconPlacement },
+                                                       set: { runtime.setIconPlacement($0) }),
+                                    title: { $0.title })
                     if runtime.iconPlacement == .automatic {
                         caption("菜单栏图标常驻，Dock 栏图标随主窗口开关。")
                     } else if runtime.iconPlacement == .hidden {

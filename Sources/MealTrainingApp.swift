@@ -15,7 +15,7 @@ struct MealTrainingApp: App {
             PlannerView(runtime: runtime, pantry: runtime.pantry, coffee: runtime.coffee,
                         nutrition: runtime.nutrition, lan: lan)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
-                .tint(Theme.accentInk)
+                .tint(Theme.accent)
                 .preferredColorScheme(appearance.colorScheme)
                 .frame(minWidth: 620, minHeight: 540)
         }
@@ -36,7 +36,7 @@ struct MealTrainingApp: App {
         Window("NAS 同步", id: "nas-sync") {
             NASSyncView(sync: runtime.sync)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
-                .tint(Theme.accentInk)
+                .tint(Theme.accent)
                 .preferredColorScheme(appearance.colorScheme)
         }
         .defaultSize(width: 532, height: 556)
@@ -50,7 +50,7 @@ struct MealTrainingApp: App {
         Settings {
             PlannerSettings(runtime: runtime)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
-                .tint(Theme.accentInk)
+                .tint(Theme.accent)
                 .preferredColorScheme(appearance.colorScheme)
         }
     }

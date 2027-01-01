@@ -164,12 +164,11 @@ struct PantryEditor: View {
             }
 
             if case .suitable(let food, let suggested) = assessment, food.raw != nil {
-                Picker("称重方式", selection: Binding(get: { chosenWeight ?? suggested }, set: { chosenWeight = $0 })) {
-                    Text(food.name == "荞麦面" ? "干重" : "生重").tag(FoodWeight.raw)
-                    Text("熟重").tag(FoodWeight.prepared)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 305, alignment: .leading)
+                PlannerSegments("称重方式",
+                                options: [FoodWeight.raw, FoodWeight.prepared],
+                                selection: Binding(get: { chosenWeight ?? suggested }, set: { chosenWeight = $0 }),
+                                title: { $0 == .raw ? (food.name == "荞麦面" ? "干重" : "生重") : "熟重" })
+                    .frame(maxWidth: 305, alignment: .leading)
             }
 
             if let saveProblem {

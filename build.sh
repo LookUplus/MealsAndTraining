@@ -49,8 +49,7 @@ if [[ -n "${MEAL_TRAINING_ICON_BUNDLE:-}" ]]; then
     previous_contents="$MEAL_TRAINING_ICON_BUNDLE/Contents"
     icon_name=$(/usr/bin/plutil -extract CFBundleIconName raw "$previous_contents/Info.plist")
     cp "$previous_contents/Resources/Assets.car" "$previous_contents/Resources/AppIcon.icns" "$bundle/Contents/Resources/"
-elif [[ -x "$xcode_dir/usr/bin/actool" ]] &&
-    DEVELOPER_DIR="$xcode_dir" /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+elif [[ -x "$xcode_dir/usr/bin/actool" ]]; then
     icon_resources="$build_dir/icon-resources"
     mkdir -p "$icon_resources"
     /usr/bin/ditto --norsrc --noextattr "$project_dir/Resources/AppIcon.icon" "$build_dir/AppIcon.icon"

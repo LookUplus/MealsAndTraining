@@ -26,7 +26,8 @@ struct CoffeeCard: View {
                     }
                 }
                 .padding(3)
-                .background(Theme.canvas, in: RoundedRectangle(cornerRadius: 9))
+                .background(Theme.neutralWash, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line, lineWidth: 1).allowsHitTesting(false) }
 
                 if let serving = plan.serving {
                     let canSaveDefault = store.preferences.usual != serving
@@ -89,7 +90,7 @@ struct CoffeeCard: View {
                 .foregroundStyle(selected ? Theme.accentInk : Theme.muted)
                 .padding(.vertical, 6)
                 .padding(.horizontal, 8)
-                .background(selected ? Theme.accentWash : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(selected ? Theme.accentWash : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

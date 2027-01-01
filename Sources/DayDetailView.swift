@@ -185,16 +185,11 @@ struct DayDetailView: View {
                     .frame(height: 24)
                     .help(confirmed && isToday ? "在餐单中撤销记录后可更改地点。" : "当日用餐地点")
             } else {
-                Picker("\(slot.title)用餐地点", selection: Binding(
-                    get: { location }, set: { setMealLocation($0, slot) }
-                )) {
-                    ForEach(MealLocation.allCases) { option in
-                        Text(option.title).tag(option)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
+                PlannerSegments("\(slot.title)用餐地点",
+                                options: Array(MealLocation.allCases),
+                                selection: Binding(get: { location }, set: { setMealLocation($0, slot) }),
+                                title: { $0.title })
+                    .fixedSize()
                 .help("只更改\(slot.title)的餐单，保留当天训练。")
             }
         }

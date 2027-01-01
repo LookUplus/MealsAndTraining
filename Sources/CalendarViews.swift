@@ -268,14 +268,14 @@ struct DateRangeEditor: View {
                                 subtitle: "包含开始和结束当天")
 
             VStack(spacing: 9) {
-                Picker("标记类型", selection: $mark) {
-                    Text("出门在外").tag(CalendarMark.away)
-                    Text("生病休息").tag(CalendarMark.sick)
-                }
-                Picker("标记操作", selection: $enabled) {
-                    Text(mark == .away ? "标记出门" : "标记休息").tag(true)
-                    Text(mark == .away ? "取消出门" : "取消休息").tag(false)
-                }
+                PlannerSegments("标记类型",
+                                options: [CalendarMark.away, CalendarMark.sick],
+                                selection: $mark,
+                                title: { $0 == .away ? "出门在外" : "生病休息" })
+                PlannerSegments("标记操作",
+                                options: [true, false],
+                                selection: $enabled,
+                                title: { $0 ? (mark == .away ? "标记出门" : "标记休息") : (mark == .away ? "取消出门" : "取消休息") })
                 Text(mark == .away
                      ? "行程有变化的日期，未确认的餐会改为\(enabled ? "外食" : "在家")。之后可在当天计划里单独调整。"
                      : "只调整当天的训练，用餐安排保持不变。")
@@ -284,7 +284,6 @@ struct DateRangeEditor: View {
                     .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .pickerStyle(.segmented)
             .labelsHidden()
 
             Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 14) {

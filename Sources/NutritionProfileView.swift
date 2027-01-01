@@ -47,23 +47,20 @@ struct NutritionProfileView: View {
 
                         Divider()
 
-                        Picker("能量估算公式", selection: $equation) {
-                            Text("请选择").tag(nil as EnergyEquation?)
-                            ForEach(EnergyEquation.allCases) { entry in
-                                Text(entry.title).tag(Optional(entry))
-                            }
-                        }
-                        .pickerStyle(.segmented)
+                        PlannerSegments("能量估算公式",
+                                        options: [EnergyEquation?.none] + EnergyEquation.allCases.map { Optional($0) },
+                                        selection: $equation,
+                                        title: { $0?.title ?? "请选择" })
 
                         Picker("日常活动量", selection: $activity) {
                             ForEach(ActivityLevel.allCases) { entry in Text(entry.title).tag(entry) }
                         }
                         .pickerStyle(.menu)
 
-                        Picker("体重目标", selection: $goal) {
-                            ForEach(NutritionGoal.allCases) { entry in Text(entry.title).tag(entry) }
-                        }
-                        .pickerStyle(.segmented)
+                        PlannerSegments("体重目标",
+                                        options: Array(NutritionGoal.allCases),
+                                        selection: $goal,
+                                        title: { $0.title })
 
                         if goal != .maintain {
                             numberField("目标体重（公斤）", value: $goalWeight)
